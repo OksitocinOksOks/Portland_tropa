@@ -144,10 +144,13 @@
   }
 
   const isSceneEditor = $derived(router.route === 'scene-editor' && auth.profileId === 'master')
-  async function retrySession() {
-    await auth.verifySession()
-    if (!auth.connectionError && auth.status === 'signed-in') sectionVersion += 1
-  }
+  // When the connection is back, by itself or after «Повторить», the section under the message reads everything again
+  let wasDisconnected = false
+  $effect(() => {
+    const isDisconnected = auth.connectionError !== null
+    if (wasDisconnected && !isDisconnected) untrack(() => (sectionVersion += 1))
+    wasDisconnected = isDisconnected
+  })
 </script>
 
 <svelte:document onvisibilitychange={refreshWhenVisible} />
@@ -163,7 +166,7 @@
   <LoginScreen />
 {:else}
   {#if compactProfileId && !compactSection}
-    <CompactLayout connectionLost={auth.connectionError !== null} onretry={retrySession}>
+    <CompactLayout connectionLost={auth.connectionError !== null} onretry={auth.verifySession}>
       {#key `${compactProfileId}-${sectionVersion}`}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
@@ -183,7 +186,7 @@
     activeRoute={router.route}
     connectionLost={auth.connectionError !== null}
     onlogout={logout}
-    onretry={retrySession}
+    onretry={auth.verifySession}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
     {#key `${router.route}-${sectionVersion}`}

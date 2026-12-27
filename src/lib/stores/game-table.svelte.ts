@@ -1,5 +1,6 @@
 // Everything the game table shows besides table_state (see table-state.svelte.ts) and Presence.
 // Realtime events are a signal to re-read through the repository (docs/architecture.md).
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { ProfileId } from '../repositories/profiles.ts'
 import { setLocationMapOpen } from '../repositories/locations.ts'
 import {
@@ -59,6 +60,7 @@ import {
 } from '../repositories/location-photos.ts'
 import { toAppError } from '../supabase/errors.ts'
 import { supabase } from '../supabase/client.ts'
+import { openChannel } from '../supabase/realtime.ts'
 import { createReloader as createStoreReloader, type Reloader } from './reloader.ts'
 
 const ERROR_VISIBLE_MS = 6000
@@ -492,62 +494,47 @@ function openGameTable(currentProfileId: ProfileId) {
   // The set of NPCs has no events of its own: it updates the scene. Titles of locations and maps come
   // with materials_refresh.
   const sceneTables = ['scenes', 'scene_photos', 'materials_refresh'] as const
-  let channel = supabase.channel(`questroom-game-table-${++channelCount}`)
-  for (const table of sceneTables) {
-    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-      void current.scene.reload()
-      // The ready-scene list is visible only while no scene is active; syncActiveScene reads it on scene end
-      if (!activeSceneId) void current.readyScenes.reload()
-    })
-  }
-  channel = channel
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'npcs' }, () => void current.npcs.reload())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'characters' }, () => {
-      void current.characters.reload()
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'character_notes' }, () => {
-      void current.characterNotes.reload()
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'rolls' }, (event) => {
-      if (event.eventType === 'INSERT') announceRoll(event.new.id)
-      void current.rolls.reload()
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'roll_requests' }, () => {
-      void current.rollRequests.reload()
-    })
-  if (isMaster) {
-    channel = channel
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'npc_notes' }, () => {
-        void current.npcNotes.reload()
+  const onChange = (channel: RealtimeChannel, table: string, reload: () => void) =>
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, reload)
+  const closeChannel = openChannel(supabase, `questroom-game-table-${++channelCount}`, {
+    listen: (channel) => {
+      for (const table of sceneTables) {
+        onChange(channel, table, () => {
+          void current.scene.reload()
+          // The ready-scene list is visible only while no scene is active; syncActiveScene reads it on scene end
+          if (!activeSceneId) void current.readyScenes.reload()
+        })
+      }
+      onChange(channel, 'npcs', () => void current.npcs.reload())
+      onChange(channel, 'characters', () => void current.characters.reload())
+      onChange(channel, 'character_notes', () => void current.characterNotes.reload())
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'rolls' }, (event) => {
+        if (event.eventType === 'INSERT') announceRoll(event.new.id)
+        void current.rolls.reload()
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'scene_master_notes' }, () => {
-        void current.sceneNotes.reload()
-      })
-  }
-  if (!isMaster) {
-    channel = channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'stat_changes' }, () => {
-      void current.statChanges.reload()
-    })
-  }
-  // A channel joined before the socket has the session token is a guest's: it stays silent for good
-  let stopped = false
-  const subscribe = () => {
-    if (stopped) return
-    channel.subscribe((status) => {
+      onChange(channel, 'roll_requests', () => void current.rollRequests.reload())
+      if (isMaster) {
+        onChange(channel, 'npc_notes', () => void current.npcNotes.reload())
+        onChange(channel, 'scene_master_notes', () => void current.sceneNotes.reload())
+      } else {
+        channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'stat_changes' }, () => {
+          void current.statChanges.reload()
+        })
+      }
+    },
+    onStatus: (status) => {
       // Events missed while disconnected are lost: read everything again
       if (status === 'SUBSCRIBED') reloadAll()
-    })
-  }
-  supabase.realtime.setAuth().then(subscribe, subscribe)
+    },
+  })
 
   reloadAll()
 
   return () => {
-    stopped = true
     for (const reloader of Object.values(current)) reloader.dispose()
     clearTimeout(errorTimer)
     clearStatHighlights()
-    void supabase.removeChannel(channel)
+    closeChannel()
   }
 }
 
