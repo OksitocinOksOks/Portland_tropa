@@ -7,9 +7,6 @@
   import { onDestroy, untrack } from 'svelte'
   import { router } from '../../router/router.svelte.ts'
   import { phone } from '../../stores/phone.svelte.ts'
-  import Icon from '../../ui/Icon.svelte'
-  import SecondaryButton from '../../ui/SecondaryButton.svelte'
-  import { MIN_H, MIN_W } from '../../viewport/viewport.svelte.ts'
   import { TableAssetUrls } from '../table/table-assets.svelte.ts'
   import CompactBar from './CompactBar.svelte'
   import CompactPhone from './CompactPhone.svelte'
@@ -18,15 +15,13 @@
   let { onlogout }: { onlogout: () => void } = $props()
 
   const assets = new TableAssetUrls()
-  const isMore = $derived(compactNav.tab === 'more')
   // A conversation and a new message take the whole screen
-  const stepOpen = $derived(!isMore && phone.isOpen && (phone.screen === 'chat' || phone.screen === 'compose'))
+  const stepOpen = $derived(phone.isOpen && (phone.screen === 'chat' || phone.screen === 'compose'))
 
   // The phone is open for as long as its tab is. App may close it from outside: after a window that has just become
   // small, for example
   $effect(() => {
-    if (isMore) untrack(() => phone.close())
-    else if (!phone.isOpen && phone.profileId === 'master') untrack(() => phone.open({ owner: 'master' }))
+    if (!phone.isOpen && phone.profileId === 'master') untrack(() => phone.open({ owner: 'master' }))
   })
 
   useCompactSteps(
@@ -52,31 +47,14 @@
   }
 </script>
 
-<div class="compact-player" data-testid="compact-master" data-tab={isMore ? 'more' : 'messages'}>
-  {#if isMore}
-    <section class="compact-section compact-more table-scroll" aria-label="Ещё">
-      <div class="table-pane">
-        <p class="compact-hint">
-          Стол, «Редактор сцен», «Игроки» и правка записей открываются на экране от {MIN_W} × {MIN_H} px: на компьютере или
-          большом планшете.
-        </p>
-        <SecondaryButton wide data-testid="logout-button" onclick={onlogout}>
-          <Icon name="logout" />Выйти
-        </SecondaryButton>
-        <SecondaryButton wide href="#/about" target="_blank" data-testid="compact-about">
-          <Icon name="info" />О проекте
-        </SecondaryButton>
-      </div>
-    </section>
-  {:else}
-    <CompactPhone
-      {assets}
-      label="Телефон мастера"
-      ownerLabel="Телефон мастера"
-      unread={phone.unreadCount('master')}
-      canCompose
-    />
-  {/if}
+<div class="compact-player" data-testid="compact-master" data-tab="messages">
+  <CompactPhone
+    {assets}
+    label="Телефон мастера"
+    ownerLabel="Телефон мастера"
+    unread={phone.unreadCount('master')}
+    canCompose
+  />
 
-  <CompactBar profileId="master" onselect={selectTab} />
+  <CompactBar {onlogout} profileId="master" onselect={selectTab} />
 </div>

@@ -6,11 +6,18 @@ import { openCompactHistory, syncCompactHistory } from './history-entries.ts'
 // The master's bar has the two sections instead of stats, handouts and the roll
 export type CompactTab = 'messages' | 'stats' | 'handouts' | 'roll' | 'characters' | 'materials' | 'more'
 
+let menuOpen = $state(false)
 let tab = $state<CompactTab>('messages')
 // Something is open over the tabs: a conversation, a handout, a dossier. The bar is hidden then
 let stepOpen = $state(false)
 
 export const compactNav = {
+  get menuOpen() {
+    return menuOpen
+  },
+  set menuOpen(open: boolean) {
+    menuOpen = open
+  },
   get tab() {
     return tab
   },
@@ -31,8 +38,17 @@ export const compactNav = {
 export function useCompactSteps(enabled: () => boolean, depth: () => number, leaveStep: () => void) {
   $effect(() => {
     if (!enabled()) return
-    const close = untrack(() => openCompactHistory({ depth, leaveStep }))
+    const close = untrack(() =>
+      openCompactHistory({
+        depth: () => depth() + Number(menuOpen),
+        leaveStep: () => {
+          if (menuOpen) menuOpen = false
+          else leaveStep()
+        },
+      }),
+    )
     return () => {
+      menuOpen = false
       stepOpen = false
       close()
     }
@@ -40,6 +56,7 @@ export function useCompactSteps(enabled: () => boolean, depth: () => number, lea
   $effect(() => {
     if (!enabled()) return
     stepOpen = depth() > 0
+    void menuOpen
     untrack(syncCompactHistory)
   })
 }

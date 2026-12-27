@@ -27,7 +27,7 @@ test('Five tabs, no table, nothing wider than the screen', async ({ asPlayer: pa
 
   for (const size of [PHONE, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(size)
-    for (const id of ['messages', 'stats', 'handouts', 'more', 'roll']) {
+    for (const id of ['messages', 'stats', 'handouts', 'roll']) {
       await tab(page, id).click()
       await expect(view(page)).toHaveAttribute('data-tab', id)
       await expect(tab(page, id)).toBeInViewport({ ratio: 1 })
@@ -36,8 +36,7 @@ test('Five tabs, no table, nothing wider than the screen', async ({ asPlayer: pa
     await expect(page.getByTestId('roll-button')).toBeInViewport({ ratio: 1 })
     await tab(page, 'stats').click()
     await expect(page.getByTestId('character-stat')).toHaveCount(4)
-    // Notes stay on the table: the smartphone would overwrite the text of the other device
-    await expect(page.getByTestId('character-notes')).toHaveCount(0)
+    await expect(page.getByTestId('character-notes')).toBeEditable()
     await tab(page, 'more').click()
     await expect(page.getByTestId('compact-section-characters')).toBeInViewport({ ratio: 1 })
     await page.getByTestId('logout-button').scrollIntoViewIfNeeded()
@@ -45,6 +44,7 @@ test('Five tabs, no table, nothing wider than the screen', async ({ asPlayer: pa
     await page.getByTestId('compact-about').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('compact-about')).toBeInViewport({ ratio: 1 })
     await expect(page.getByTestId('compact-about')).toHaveAttribute('href', '#/about')
+    await tab(page, 'more').click()
   }
 })
 
@@ -150,6 +150,7 @@ test('«Персонажи» open from «Ещё»: the dossier takes the screen,
   await expect(card).toBeInViewport()
   for (const size of [PHONE, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(size)
+    await expect(tab(page, 'more')).toHaveAttribute('aria-current', 'page')
     await card.click()
     await expect(page.getByTestId('character-dossier')).toBeInViewport()
     // The bar gives its place to what is open
@@ -161,17 +162,19 @@ test('«Персонажи» open from «Ещё»: the dossier takes the screen,
     await expect(tab(page, 'more')).toBeInViewport({ ratio: 1 })
   }
 
-  // The close button leaves no extra step in the history, and «Back» then returns to «Ещё»
+  // The close button leaves no extra step in the history, and «Back» then returns to messages
   await page.setViewportSize(PHONE)
   await card.click()
   await page.getByTestId('character-close').click()
   await expect.poll(() => page.evaluate(() => window.history.state?.compactDepth ?? 0)).toBe(0)
   await page.goBack()
-  await expect(view(page)).toHaveAttribute('data-tab', 'more')
+  await expect(view(page)).toHaveAttribute('data-tab', 'messages')
+  await tab(page, 'more').click()
 
   // Another tab of the bar leads out of a section
   await page.getByTestId('compact-section-materials').click()
   await expect(page.getByTestId('materials-screen')).toBeVisible()
+  await expect(tab(page, 'more')).toHaveAttribute('aria-current', 'page')
   await expect(page.getByTestId('materials-tab-handouts')).toHaveCount(0)
   await tab(page, 'stats').click()
   await expect(view(page)).toHaveAttribute('data-tab', 'stats')
@@ -413,4 +416,72 @@ test('Seen stat changes are not counted again after a turn, a failed read is not
   offline = true
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(view(page).getByTestId('table-error')).toHaveText('Нет связи с сервером. Пробую ещё раз…')
+})
+
+test('More closes over the same tab by tapping outside, toggling, Escape or Back', async ({ asPlayer: page }) => {
+  await openCompact(page, new PhoneMock())
+  await tab(page, 'stats').click()
+  const more = tab(page, 'more')
+  const menu = page.getByTestId('compact-menu')
+  for (const close of [
+    () => page.getByTestId('compact-menu-backdrop').click({ position: { x: 10, y: 10 } }),
+    () => more.click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ]) {
+    await more.click()
+    await expect(menu).toBeVisible()
+    await expect(view(page)).toHaveAttribute('data-tab', 'stats')
+    await expect.poll(() => page.evaluate(() => history.state?.compactDepth)).toBe(1)
+    await close()
+    await expect(menu).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => history.state?.compactDepth ?? 0)).toBe(0)
+    await expect(view(page)).toHaveAttribute('data-tab', 'stats')
+  }
+})
+
+test('Character notes survive a pending save across tabs and layouts and refresh on events and wake', async ({
+  asPlayer: page,
+}) => {
+  await page.setViewportSize(PHONE)
+  const realtime = await mockRealtime(page)
+  let content = 'Начало'
+  let finishSave = () => {}
+  const pending = new Promise<void>((resolve) => {
+    finishSave = resolve
+  })
+  await page.route('**/rest/v1/character_notes*', async (route) => {
+    if (route.request().method() === 'POST') {
+      await pending
+      content = route.request().postDataJSON().content
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ json: [{ profile_id: PLAYER_ID, content }] })
+  })
+  await page.goto('./#/table')
+  await tab(page, 'stats').click()
+  const notes = view(page).getByTestId('character-notes')
+  await expect(notes).toHaveValue(content)
+  await notes.fill('Черновик')
+  await tab(page, 'roll').click()
+  await tab(page, 'stats').click()
+  await expect(notes).toHaveValue('Черновик')
+  await page.setViewportSize(TABLET)
+  await expect(table(page).getByTestId('character-notes')).toHaveValue('Черновик')
+  await page.setViewportSize(PHONE)
+  await expect(notes).toHaveValue('Черновик')
+  finishSave()
+  await expect(view(page).getByTestId('character-pane').getByTestId('saved-mark')).toHaveAttribute(
+    'data-visible',
+    'true',
+  )
+  expect(content).toBe('Черновик')
+  content = 'С компьютера'
+  await expect(async () => {
+    realtime.update('character_notes', { profile_id: PLAYER_ID })
+    await expect(notes).toHaveValue(content, { timeout: 500 })
+  }).toPass({ timeout: 5000 })
+  content = 'После разблокировки'
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(notes).toHaveValue(content)
 })

@@ -25,6 +25,7 @@
   import HandoutDialog from './lib/features/handouts/HandoutDialog.svelte'
   import HandoutNotification from './lib/features/handouts/HandoutNotification.svelte'
   import PhoneLayer from './lib/features/phone/PhoneLayer.svelte'
+  import { disposePlayerNotes } from './lib/features/table/player-notes.ts'
   import TableScreen from './lib/features/table/TableScreen.svelte'
   import TableSceneLine from './lib/features/table/TableSceneLine.svelte'
 
@@ -125,6 +126,7 @@
   $effect(() => {
     void auth.profileId
     untrack(compactNav.reset)
+    return disposePlayerNotes
   })
 
   // While the screen of a smartphone is off, events do not arrive
@@ -215,7 +217,12 @@
 {/snippet}
 
 {#snippet compactBottom()}
-  {#if compactProfileId}<CompactBar profileId={compactProfileId} inSection onselect={openCompactTab} />{/if}
+  {#if compactProfileId}<CompactBar
+      profileId={compactProfileId}
+      inSection
+      onlogout={logout}
+      onselect={openCompactTab}
+    />{/if}
 {/snippet}
 
 {#snippet tableFooter()}

@@ -11,6 +11,14 @@ export interface CompactHistoryView {
 let view: CompactHistoryView | null = null
 // history.go() is not immediate: until its event comes, nothing else may touch the history
 let removing = false
+let afterRemoval: (() => void) | undefined
+
+// Route changes must wait for history.go to finish removing the menu entry.
+export function afterCompactStep(action: () => void) {
+  syncCompactHistory()
+  if (removing) afterRemoval = action
+  else action()
+}
 
 const entryDepth = (): number => window.history.state?.compactDepth ?? 0
 
@@ -33,6 +41,11 @@ function handleHistoryStep() {
   if (pressedByUser && view) for (let depth = view.depth(); depth > entryDepth(); depth -= 1) view.leaveStep()
   // Also takes the user back from an entry whose step is closed: «Forward» finds nothing there
   syncCompactHistory()
+  if (!removing) {
+    const action = afterRemoval
+    afterRemoval = undefined
+    action?.()
+  }
 }
 
 // The view calls it when it opens; the result is called when it closes
