@@ -251,8 +251,7 @@ test('скрытое мастером фото пропадает у игрок�
   const { photoId } = await startScene(asMaster, asPlayer)
   const playerThumb = asPlayer.locator(`[data-testid="photo-thumb"][data-photo-id="${photoId}"]`)
 
-  await playerThumb.click()
-  await expect(asPlayer.getByTestId('photo-viewer')).toBeVisible()
+  await expect(asPlayer.getByTestId('photo-viewer')).toHaveAttribute('data-photo-id', photoId)
 
   await openPanelTab(asMaster, 'scene')
   await asMaster.locator(`[data-photo-id="${photoId}"] [data-testid="master-panel-photo-visibility"]`).click()
@@ -272,10 +271,17 @@ test('NPC на столе: игрок видит «Неизвестного», �
   asMaster,
   asPlayer,
 }) => {
-  const { master, player, npcId } = await startScene(asMaster, asPlayer)
+  const { master, player, npcId, sceneId } = await startScene(asMaster, asPlayer)
   const { name } = await must(master.from('npcs').select('name').eq('id', npcId).single())
   const itemOf = (page: Page) => page.locator(`[data-testid="npc-strip-item"][data-npc-id="${npcId}"]`)
 
+  await run(master.rpc('set_npc_ambush', { p_scene_id: sceneId, p_npc_id: npcId, p_ambush: true }))
+  const leave = itemOf(asMaster).getByTestId('npc-strip-leave-ambush')
+  await expect(leave).toBeVisible()
+  await expect(itemOf(asPlayer)).toHaveCount(0)
+  await leave.click()
+  await expect(leave).toHaveCount(0)
+  await expect(itemOf(asPlayer).getByTestId('npc-strip-name')).toHaveText('Неизвестный')
   await expect(itemOf(asPlayer)).toHaveAttribute('data-revealed', 'false')
   await expect(itemOf(asPlayer).getByTestId('npc-strip-name')).not.toContainText(name)
   await expect(asPlayer.getByTestId('npc-strip-reveal')).toHaveCount(0)
@@ -339,7 +345,7 @@ test('«Показать всем» открывает фото у игрока,
   const viewer = asPlayer.getByTestId('photo-viewer')
   await expect(playerThumb).toHaveCount(0)
 
-  await asMaster.locator(`[data-testid="photo-thumb"][data-photo-id="${photoId}"]`).click()
+  await expect(asMaster.getByTestId('photo-viewer')).toHaveAttribute('data-photo-id', photoId)
   const show = asMaster.getByTestId('photo-show-everyone')
   await show.click()
   await expect(viewer).toBeVisible()

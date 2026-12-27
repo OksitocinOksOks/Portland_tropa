@@ -194,6 +194,9 @@
       : scene.shown_handout_id
         ? { kind: 'handout', id: scene.shown_handout_id, at: scene.shown_handout_at }
         : null
+    if (!selectedMap && gameTable.checkFirstPhoto(scene.id) && !shown && photos[0]) {
+      openPhotoView(photos[0].id)
+    }
     const change = gameTable.noteShowing(shown)
     if (!change) return
     if (shown?.kind === 'photo') openPhotoView(shown.id)
@@ -306,7 +309,7 @@
     }
   }
 
-  async function addPhotos(source: PhotoTarget['source']) {
+  async function addPhotos(source: PhotoTarget['source'], showFirst: boolean) {
     if (!chosenPhotos) return
     const { files, target } = chosenPhotos
     chosenPhotos = null
@@ -314,7 +317,8 @@
     for (const file of files) {
       try {
         const prepared = await prepareImage(file, PHOTO_IMAGE_LIMIT)
-        if (!(await gameTable.addPhoto(prepared, { source, ...target }))) break
+        if (!(await gameTable.addPhoto(prepared, { source, ...target }, showFirst))) break
+        showFirst = false
       } catch (error) {
         // A file that is not a picture does not stop the others
         if (error instanceof ImageProcessingError) gameTable.showMessage(error.message)
@@ -400,6 +404,7 @@
           role="dialog"
           aria-label="Фото: {openPhoto.caption || openPhotoIndex + 1}"
           data-testid="photo-viewer"
+          data-photo-id={openPhoto.id}
         >
           {#if openPhotoUrl}<img class="table-view-image" src={openPhotoUrl} alt={openPhoto.caption} />{/if}
           <div class="table-view-tag">
@@ -522,6 +527,7 @@
             npcs={gameTable.sceneNpcs}
             {isMaster}
             {assets}
+            onleaveambush={(npcId) => void gameTable.setNpcOnTable(npcId, true, false)}
             onreveal={(npcId, revealed) => void gameTable.setNpcRevealed(npcId, revealed)}
           />
         {/if}
@@ -552,7 +558,7 @@
   <TablePhotoTarget
     count={chosenPhotos.files.length}
     locationTitle={chosenPhotos.locationTitle}
-    onchoose={(source) => void addPhotos(source)}
+    onchoose={addPhotos}
     onclose={() => (chosenPhotos = null)}
   />
 {/if}

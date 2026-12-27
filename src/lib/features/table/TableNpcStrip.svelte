@@ -3,6 +3,7 @@
   // «Неизвестный» under the portrait; the master sees the name and opens or hides it with the eye.
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import HorizontalScroller from '../../ui/HorizontalScroller.svelte'
+  import IconButton from '../../ui/IconButton.svelte'
   import Icon from '../../ui/Icon.svelte'
   import type { SceneNpc } from '../../repositories/game-table.ts'
   import type { TableAssetUrls } from './table-assets.svelte.ts'
@@ -11,10 +12,11 @@
     npcs: SceneNpc[]
     isMaster: boolean
     assets: Pick<TableAssetUrls, 'url'>
+    onleaveambush: (npcId: string) => void
     onreveal: (npcId: string, revealed: boolean) => void
   }
 
-  let { npcs, isMaster, assets, onreveal }: Props = $props()
+  let { npcs, isMaster, assets, onleaveambush, onreveal }: Props = $props()
 </script>
 
 <div class="npc-strip" data-testid="npc-strip">
@@ -36,7 +38,17 @@
         >
           {#if url}<img src={url} alt="" />{:else}<Icon name="person" />{/if}
           <span class="npc-strip-name" data-testid="npc-strip-name">{name}</span>
-          {#if npc.ambush}<span class="npc-strip-mask"><Icon name="mask" /></span>{/if}
+          {#if isMaster && npc.ambush}
+            <span class="npc-strip-mask">
+              <IconButton
+                icon="mask"
+                label="Вывести из засады"
+                tone="primary"
+                data-testid="npc-strip-leave-ambush"
+                onclick={() => onleaveambush(npc.id)}
+              />
+            </span>
+          {/if}
           {#if isMaster}
             <button
               type="button"
@@ -133,20 +145,8 @@
 
   .npc-strip-mask {
     position: absolute;
-    top: 6px;
-    left: 6px;
-    width: 20px;
-    height: 20px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--red-deep);
-    color: var(--text-strong);
-
-    :global(.icon) {
-      width: 14px;
-      height: 14px;
-    }
+    top: 0;
+    left: 0;
   }
 
   .npc-strip-name {
