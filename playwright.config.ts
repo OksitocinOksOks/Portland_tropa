@@ -3,8 +3,7 @@ import { existsSync } from 'node:fs'
 import { SITE_PATH } from './src/game/game.ts'
 
 // Test Supabase project and passwords. Also reaches the dev server below: env beats .env files in Vite.
-// In CI there is no file: the workflow passes the same variables from repository secrets.
-// `npm run test:local` passes the variables of its own database, and nothing of the test project may mix in.
+// `npm run test:local`, also in CI, passes the variables of its own database, and nothing of the test project may mix in.
 const TEST_ENV = '.env.test.local'
 if (!process.env.TEST_LOCAL && (!process.env.CI || existsSync(TEST_ENV))) process.loadEnvFile(TEST_ENV)
 
