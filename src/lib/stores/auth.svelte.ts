@@ -13,6 +13,9 @@ let status = $state<AuthStatus>('checking')
 let profileId = $state<ProfileId | null>(null)
 let connectionError = $state<AppError | null>(null)
 let entryPending = $state(false)
+// Grows when the connection is back. The section under the message stays with everything typed in it, and a screen
+// that does not repeat its reads by itself reads again
+let reconnections = $state(0)
 let verificationVersion = 0
 // ponytail: fixed delay, no backoff, as in reloader.ts
 const RETRY_DELAY_MS = 5000
@@ -120,6 +123,7 @@ export async function verifySession(): Promise<void> {
 
     profileId = matchedProfileId
     localStorage.setItem(PROFILE_STORAGE_KEY, matchedProfileId)
+    if (connectionError) reconnections += 1
     connectionError = null
     status = 'signed-in'
   } catch (error) {
@@ -233,6 +237,9 @@ export const auth = {
   },
   get connectionError() {
     return connectionError
+  },
+  get reconnections() {
+    return reconnections
   },
   get entryPending() {
     return entryPending

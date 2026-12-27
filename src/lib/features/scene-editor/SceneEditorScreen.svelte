@@ -63,6 +63,7 @@
   import { areNpcStatsValid, type NpcStats } from './validation.ts'
   import { ImageProcessingError, prepareImage } from './image-processing.ts'
   import { resetSceneEditorTableStatus, sceneEditorTableStatus } from './table-status.svelte.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
   import { countLabel, formatLongDate, formatRelativeTime, formatShortDate } from './format.ts'
   import type {
@@ -545,6 +546,13 @@
       if (lastTableSceneId !== undefined && tableSceneId !== lastTableSceneId) void reloadData({ preserveForm: true })
       lastTableSceneId = tableSceneId
     })
+  })
+
+  // «Нет связи с сервером» is gone. The first reading is onMount's
+  const reconnectionsAtStart = auth.reconnections
+  $effect(() => {
+    if (auth.reconnections !== reconnectionsAtStart)
+      untrack(() => void reloadData({ preserveForm: isDirty || formOpen }))
   })
 
   // The router's guard: true to leave now, false when proceed runs later or never.

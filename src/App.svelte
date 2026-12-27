@@ -28,8 +28,6 @@
   import TableScreen from './lib/features/table/TableScreen.svelte'
   import TableSceneLine from './lib/features/table/TableSceneLine.svelte'
 
-  let sectionVersion = $state(0)
-
   onMount(() => {
     const unsubscribeAuth = initAuth()
     const unsubscribeRouter = initRouter({
@@ -144,13 +142,6 @@
   }
 
   const isSceneEditor = $derived(router.route === 'scene-editor' && auth.profileId === 'master')
-  // When the connection is back, by itself or after «Повторить», the section under the message reads everything again
-  let wasDisconnected = false
-  $effect(() => {
-    const isDisconnected = auth.connectionError !== null
-    if (wasDisconnected && !isDisconnected) untrack(() => (sectionVersion += 1))
-    wasDisconnected = isDisconnected
-  })
 </script>
 
 <svelte:document onvisibilitychange={refreshWhenVisible} />
@@ -167,7 +158,7 @@
 {:else}
   {#if compactProfileId && !compactSection}
     <CompactLayout connectionLost={auth.connectionError !== null} onretry={auth.verifySession}>
-      {#key `${compactProfileId}-${sectionVersion}`}
+      {#key compactProfileId}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
         {:else}
@@ -189,7 +180,7 @@
     onretry={auth.verifySession}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
-    {#key `${router.route}-${sectionVersion}`}
+    {#key router.route}
       {#if router.route === 'table'}
         <TableScreen />
       {:else if router.route === 'materials' && auth.profileId}

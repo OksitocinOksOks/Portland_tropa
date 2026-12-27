@@ -1,7 +1,9 @@
 import type { RealtimeChannel, RealtimeChannelOptions, SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from './database.types.ts'
 
-const REOPEN_DELAY_MS = 1000
+// The pause doubles while the server keeps closing the channel right away
+const MIN_REOPEN_DELAY_MS = 1000
+const MAX_REOPEN_DELAY_MS = 30_000
 
 interface ChannelOptions {
   params?: RealtimeChannelOptions
@@ -24,6 +26,7 @@ export function openChannel(
   let channel: RealtimeChannel | undefined
   let reopenTimer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  let reopenDelay = MIN_REOPEN_DELAY_MS
 
   async function open() {
     await client.realtime.setAuth().catch(console.error)
@@ -32,12 +35,15 @@ export function openChannel(
     const opened = client.channel(topic, params)
     channel = opened
     listen(opened)
+    const openedAt = Date.now()
     opened.subscribe((status) => {
       if (stopped || channel !== opened) return
       onStatus?.(status, opened)
       if (status === 'CLOSED') {
         channel = undefined
-        reopenTimer = setTimeout(() => void open(), REOPEN_DELAY_MS)
+        if (Date.now() - openedAt > MAX_REOPEN_DELAY_MS) reopenDelay = MIN_REOPEN_DELAY_MS
+        reopenTimer = setTimeout(() => void open(), reopenDelay)
+        reopenDelay = Math.min(reopenDelay * 2, MAX_REOPEN_DELAY_MS)
       }
     })
   }

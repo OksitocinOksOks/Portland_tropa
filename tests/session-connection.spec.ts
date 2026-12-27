@@ -122,3 +122,51 @@ test('сервер закрыл каналы стола: они открываю
   realtime.closeChannels()
   await expect(readsAfterEvent).toPass({ timeout: 10_000 })
 })
+
+const USER_URL = '**/auth/v1/user'
+
+// The section is open and works, but the check of the session has no answer yet
+for (const { name, hash, add, field } of [
+  { name: 'статья', hash: '#/materials', add: 'materials-add', field: 'materials-body-input' },
+  { name: 'досье', hash: '#/characters', add: 'character-add', field: 'character-name' },
+  { name: 'сцена', hash: '#/scene-editor', add: 'scene-editor-create-button', field: 'scene-editor-title-input' },
+]) {
+  test(`связь вернулась сама: набранное остаётся, ${name}`, async ({ asMaster: page }) => {
+    let fail = () => {}
+    const typed = new Promise<void>((resolve) => (fail = resolve))
+    await page.route(USER_URL, async (route) => {
+      await typed
+      await route.abort()
+    })
+    await page.goto(`./${hash}`)
+    if (name === 'статья') await page.getByTestId('materials-tab-world').click()
+    await page.getByTestId(add).click()
+    await page.getByTestId(field).fill('Набранный текст')
+    fail()
+    const overlay = page.getByTestId('connection-overlay')
+    await expect(overlay).toBeVisible()
+    await page.unroute(USER_URL)
+    await expect(overlay).toHaveCount(0, RECOVERY)
+    // The screens read their data again after that
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId(field)).toHaveValue('Набранный текст')
+  })
+}
+
+for (const { hash, error, loaded } of [
+  { hash: '#/characters', error: 'character-error', loaded: 'character-card' },
+  { hash: '#/scene-editor', error: 'scene-editor-feedback', loaded: 'scene-editor-create-button' },
+]) {
+  test(`раздел без связи не загрузился и читает данные сам, когда она вернулась: ${hash}`, async ({
+    asMaster: page,
+  }) => {
+    await page.route(/\/(auth|rest)\/v1\//, (route) => route.abort())
+    await page.goto(`./${hash}`)
+    await expect(page.getByTestId('connection-overlay')).toBeVisible(RECOVERY)
+    await expect(page.getByTestId(error)).toHaveAttribute('role', 'alert', RECOVERY)
+    await page.unroute(/\/(auth|rest)\/v1\//)
+    await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
+    await expect(page.getByTestId(error)).toHaveCount(0)
+    await expect(page.getByTestId(loaded).first()).toBeEnabled()
+  })
+}
