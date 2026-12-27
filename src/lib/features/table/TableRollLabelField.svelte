@@ -1,7 +1,6 @@
 <script lang="ts">
-  // «На что бросаешь?»: the stats, the labels of the game (src/game/game.ts) and an own text.
   import { GAME } from '../../../game/game.ts'
-  import { ROLL_LABEL_MAX_LENGTH, STAT_KEYS } from '../../repositories/game-table.ts'
+  import { ROLL_LABEL_MAX_LENGTH } from '../../repositories/game-table.ts'
   import SelectField from '../../ui/SelectField.svelte'
   import TextInput from '../../ui/TextInput.svelte'
   import { CUSTOM_LABEL, type RollLabelDraft } from './own-roll.svelte.ts'
@@ -30,16 +29,8 @@
     data-testid="roll-label-select"
   >
     <option value="">{emptyLabel}</option>
-    <optgroup label="Показатели">
-      {#each STAT_KEYS as stat (stat)}<option value="stat:{stat}">{GAME.statLabels[stat]}</option>{/each}
-    </optgroup>
-    {#each GAME.rollLabels as { group, labels } (group)}
-      <optgroup label={group}>
-        {#each labels as label}
-          {@const text = typeof label === 'string' ? label : label.text}
-          <option value="text:{text}">{typeof label === 'string' ? text : `${text} — ${label.hint}`}</option>
-        {/each}
-      </optgroup>
+    {#each GAME.rollLabels as label (label)}
+      <option value="text:{label}">{label}</option>
     {/each}
     <option value={CUSTOM_LABEL}>Своя подпись…</option>
   </SelectField>

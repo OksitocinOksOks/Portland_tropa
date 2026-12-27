@@ -1,8 +1,7 @@
 // The participant's own roll: its label, and the throw from the press of the button until the die leaves the table
 // (docs/rolls.md). One for the page: the table and the smartphone view (docs/smartphone.md) replace each other when the
 // window changes its size, and the typed label and a die in the air must survive that.
-import { GAME } from '../../../game/game.ts'
-import type { RollLabel, RollRequest, StatKey } from '../../repositories/game-table.ts'
+import type { RollLabel, RollRequest } from '../../repositories/game-table.ts'
 import { gameTable, type LogRoll } from '../../stores/game-table.svelte.ts'
 import { fairD20 } from './dice.ts'
 
@@ -27,10 +26,6 @@ export class RollLabelDraft {
     if (this.choice === CUSTOM_LABEL) {
       const text = this.customText.trim()
       return text ? { text, stat: null } : null
-    }
-    if (this.choice.startsWith('stat:')) {
-      const stat = this.choice.slice('stat:'.length) as StatKey
-      return { text: GAME.statLabels[stat], stat }
     }
     return this.choice ? { text: this.choice.slice('text:'.length), stat: null } : null
   }

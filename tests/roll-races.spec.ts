@@ -53,7 +53,7 @@ test('A label chosen before a cancelled request does not go with the next roll',
     return route.fulfill({ json: roll('r1', PLAYER_ID) })
   })
   await openTable(page)
-  await page.getByTestId('roll-label-select').selectOption('stat:mental')
+  await page.getByTestId('roll-label-select').selectOption('text:Самоконтроль')
 
   open = [request('q1', PLAYER_ID)]
   await expect(async () => {
@@ -265,7 +265,7 @@ test('The request form closes without taking the focus from another field', asyn
   await openTable(page)
   await page.getByTestId('roll-request-open').click()
   const form = page.getByTestId('roll-request-form')
-  await form.getByTestId('roll-label-select').selectOption('stat:mental')
+  await form.getByTestId('roll-label-select').selectOption('text:Самоконтроль')
   await form.getByTestId('roll-request-send').click()
 
   const reason = page.getByTestId('character-stat-reason')
