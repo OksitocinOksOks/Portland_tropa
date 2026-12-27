@@ -20,9 +20,7 @@ async function readParticipants(): Promise<{ id: string; name: string }[]> {
 export default async function globalSetup(config: FullConfig) {
   const baseURL = config.projects[0].use.baseURL!
   if (PROFILES.some((profile) => !profile.password)) {
-    throw new Error(
-      'Set TEST_PASSWORD_MASTER and TEST_PASSWORD_<ID> of a player in .env.test.local or in the CI secrets',
-    )
+    throw new Error('Set TEST_PASSWORD_MASTER and TEST_PASSWORD_<ID> of a player in .env.test.local')
   }
   const participants = await readParticipants()
   if (!participants.some(({ id }) => id === PLAYER_ID)) throw new Error(`The test project has no player «${PLAYER_ID}»`)
