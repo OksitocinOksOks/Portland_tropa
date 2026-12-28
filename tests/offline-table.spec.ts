@@ -238,6 +238,101 @@ test('редактор сцен без связи ждёт сеть без кн�
   }
 })
 
+for (const { name, offline, remote, notes, expected } of [
+  {
+    name: 'другое поле с другого устройства остаётся',
+    offline: { title: 'Сцена без связи' },
+    remote: { scene_line_text: 'Строка новее' },
+    expected: { title: 'Сцена без связи', line: 'Строка новее', notes: 'Заметка 1' },
+  },
+  {
+    name: 'то же поле ждёт решения мастера',
+    offline: { title: 'Сцена без связи' },
+    remote: { title: 'Сцена новее' },
+    expected: { title: 'Сцена новее', line: 'Строка 1', notes: 'Заметка 1' },
+  },
+  {
+    name: 'в заметках остаются оба текста',
+    offline: { notes: 'Заметка без связи' },
+    notes: 'Заметка новее',
+    expected: {
+      title: 'Сцена 1',
+      line: 'Строка 1',
+      notes: 'Заметка новее\n\n— Написано без связи —\nЗаметка без связи',
+    },
+  },
+  {
+    name: 'нетронутая форма обновляется',
+    offline: {},
+    remote: { scene_line_text: 'Строка новее' },
+    expected: { title: 'Сцена 1', line: 'Строка новее', notes: 'Заметка 1' },
+  },
+] as {
+  name: string
+  offline: { title?: string; notes?: string }
+  remote?: { title?: string; scene_line_text?: string }
+  notes?: string
+  expected: { title: string; line: string; notes: string }
+}[]) {
+  test(`редактор сцен после обрыва: ${name}`, async ({ asMaster: page }) => {
+    await page.goto('./#/scene-editor')
+    await expect(page.getByTestId('scene-editor-create-button')).toBeEnabled()
+    const master = await clientFor(page)
+    const { data: location } = await master.from('locations').insert({ title: 'Локация 1' }).select('id').single()
+    const { data: scene } = await master
+      .from('scenes')
+      .insert({ location_id: location!.id, title: 'Сцена 1', scene_line_text: 'Строка 1' })
+      .select('id')
+      .single()
+    const id = scene!.id
+    const saved = async () => {
+      const { data } = await master.from('scenes').select('title, scene_line_text').eq('id', id).single()
+      const { data: note } = await master.from('scene_master_notes').select('content').eq('scene_id', id).single()
+      return { title: data?.title, line: data?.scene_line_text, notes: note?.content }
+    }
+    try {
+      await master.from('scene_master_notes').upsert({ scene_id: id, content: 'Заметка 1' })
+      await page.reload()
+      await page.locator(`[data-testid="scene-editor-list-item"][data-entry-id="${id}"]`).click()
+      const title = page.getByTestId('scene-editor-title-input')
+      const line = page.getByTestId('scene-editor-line-input')
+      await expect(title).toHaveValue('Сцена 1')
+      await page.context().setOffline(true)
+      await expect(strip(page)).toBeVisible()
+      if (offline.title) await title.fill(offline.title)
+      if (offline.notes) await page.getByTestId('scene-editor-notes-input').fill(offline.notes)
+      if (remote) await master.from('scenes').update(remote).eq('id', id)
+      if (notes) await master.from('scene_master_notes').upsert({ scene_id: id, content: notes })
+
+      await page.context().setOffline(false)
+      await expect(strip(page)).toHaveCount(0, RECOVERY)
+      await expect(line).toHaveValue(expected.line)
+      await expect.poll(saved, RECOVERY).toEqual(expected)
+      const note = page.getByTestId('scene-editor-save-note')
+      if (!(offline.title && remote?.title)) {
+        await expect(note).toHaveCount(0)
+        // The next edit must not bring back an old value of another field
+        await title.fill('Сцена позже')
+        await expect.poll(saved).toEqual({ ...expected, title: 'Сцена позже' })
+        return
+      }
+      await expect(note).toBeVisible()
+      await expect(title).toHaveValue('Сцена без связи')
+      // Neither leaving the field nor another edit sends it
+      await line.fill('Строка 2')
+      await expect.poll(saved).toEqual({ ...expected, line: 'Строка 2' })
+      await expect(note).toBeVisible()
+      await page.getByTestId('scene-editor-save-button').click()
+      await expect.poll(saved).toEqual({ ...expected, line: 'Строка 2', title: 'Сцена без связи' })
+      await expect(note).toHaveCount(0)
+    } finally {
+      await page.context().setOffline(false)
+      await master.rpc('delete_scene', { p_scene_id: id })
+      await master.from('locations').delete().eq('id', location!.id)
+    }
+  })
+}
+
 const SECTIONS = [
   { hash: '#/materials', shown: 'materials-card' },
   { hash: '#/characters', shown: 'character-card' },

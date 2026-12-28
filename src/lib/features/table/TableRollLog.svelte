@@ -32,7 +32,7 @@
 <div class="rolls-log">
   <h3 class="rolls-log-title">
     <Icon name="log" />
-    Журнал бросков<span>{sharedCount} / {ROLL_LOG_LIMIT}</span>
+    Журнал бросков{#if gameTable.rollsLoaded || !auth.connectionError}<span>{sharedCount} / {ROLL_LOG_LIMIT}</span>{/if}
   </h3>
   <div
     class="rolls-log-list table-scroll"

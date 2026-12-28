@@ -59,6 +59,8 @@
   const LAST_READ_KEY = 'characters'
   const CATALOG_ERROR = 'Не удалось загрузить каталог.'
   let error = $state('')
+  // Nothing has been read: a zero would look like lost characters
+  const isUnread = $derived(!catalog.length && !!auth.connectionError)
   let busy = $state(false)
   let loading = $state(true)
   let ready = $state(false)
@@ -295,11 +297,11 @@
   const relatedCharacters = $derived(current ? catalog.filter((c) => current?.relations.includes(c.id)) : [])
 </script>
 
-{#snippet filterOption(key: string, title: string, count: number, checked: boolean)}
+{#snippet filterOption(key: string, title: string, characters: Dossier[], checked: boolean)}
   <!-- «Все персонажи» only resets; a refused change keeps the box as it was -->
   <CheckboxField
     {checked}
-    {count}
+    count={isUnread ? undefined : characters.length}
     disabled={loading}
     data-filter={key === 'all' ? undefined : key}
     data-testid={key === 'all' ? 'character-reset' : undefined}
@@ -343,12 +345,12 @@
     {#if !compact || filtersOpen}
       <fieldset class="character-filter-list" disabled={loading}>
         <FieldLabel as="legend">Показать</FieldLabel>
-        {@render filterOption('all', 'Все персонажи', catalog.length, !active.length)}
+        {@render filterOption('all', 'Все персонажи', catalog, !active.length)}
         {#each filters as key}
           {@render filterOption(
             key,
             categories[key],
-            catalog.filter((c) => belongs(c, key)).length,
+            catalog.filter((c) => belongs(c, key)),
             active.includes(key),
           )}
         {/each}

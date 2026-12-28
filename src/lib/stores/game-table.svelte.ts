@@ -791,21 +791,24 @@ export const gameTable = {
   },
 
   async saveCharacterNotes(id: string, content: string) {
+    const keep = startKeeping()
     await saveCharacterNotes(supabase, id, content)
     characterNotes = new Map(characterNotes).set(id, content)
-    startKeeping()('table:characterNotes', characterNotes)
+    keep('table:characterNotes', characterNotes)
   },
 
   async saveNpcNotes(id: string, content: string) {
+    const keep = startKeeping()
     await saveNpcNotes(supabase, id, content)
     npcNotes = new Map(npcNotes).set(id, content)
-    startKeeping()('table:npcNotes', npcNotes)
+    keep('table:npcNotes', npcNotes)
   },
 
   async saveSceneNotes(sceneId: string, content: string) {
+    const keep = startKeeping()
     await saveSceneNotes(supabase, sceneId, content)
     if (sceneNotes?.sceneId === sceneId) sceneNotes = { sceneId, content }
-    startKeeping()(`scene-notes:${sceneId}`, { sceneId, content })
+    keep(`scene-notes:${sceneId}`, { sceneId, content })
   },
 
   // What the server has now: a note that has waited must not wipe out what another device has written meanwhile
