@@ -8,6 +8,7 @@
     type ActiveSceneData,
     type StatKey,
   } from '../../repositories/game-table.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
@@ -37,6 +38,8 @@
   let { panel, data, assets, onclose }: Props = $props()
 
   const tab = $derived(panel.tab)
+  // Only the notes wait for the connection in the browser, everything else would be lost
+  const offline = $derived(auth.connectionError !== null)
   const { notes, reason } = $derived(panel)
 
   const TABS: { id: MasterPanelTab; label: string }[] = [
@@ -101,7 +104,13 @@
     {/each}
   </div>
 
-  <div class="master-panel-body table-scroll" role="tabpanel">
+  <div
+    class="master-panel-body table-scroll"
+    class:is-offline={offline && tab !== 'notes'}
+    role="tabpanel"
+    inert={offline && tab !== 'notes'}
+    data-testid="master-panel-body"
+  >
     {#if tab === 'scene'}
       <section class="master-panel-section">
         <FieldLabel as="p">
@@ -330,7 +339,7 @@
         <FieldLabel as="p">
           <span class="master-panel-notes-title" data-testid="master-panel-notes-title" title={data.scene.title}>
             Заметки к сцене · <b>{data.scene.title}</b>
-          </span><SavedMark visible={notes.saved.visible} />
+          </span><SavedMark visible={notes.saved.visible} waiting={(offline || notes.delayed) && notes.unsent} />
         </FieldLabel>
         <label class="table-visually-hidden" for="master-panel-scene-notes">Заметки мастера к сцене</label>
         <TextArea
@@ -342,7 +351,9 @@
             ? undefined
             : gameTable.sceneNotesLoadFailed
               ? 'Не удалось загрузить заметки'
-              : 'Загружаю заметки…'}
+              : auth.connectionError
+                ? 'Заметки загрузятся, когда связь вернётся.'
+                : 'Загружаю заметки…'}
           value={notes.value}
           oninput={(event) => notes.input(event.currentTarget.value)}
           onblur={() => void notes.flush()}
@@ -399,6 +410,10 @@
     gap: 16px;
     margin: 0 -8px;
     padding: 4px 8px;
+  }
+
+  .master-panel-body.is-offline {
+    opacity: 0.45;
   }
 
   .master-panel-section {

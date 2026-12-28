@@ -56,6 +56,7 @@ export function initHandouts(profileId: ProfileId) {
       ])
       return { handouts, table }
     },
+    'handouts',
     // The master sees in «Материалы» whether there is a scene and what it shows
     profileId === 'master' ? ['scenes'] : [],
   )

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Centre of the table before a scene starts. The master picks a ready scene and starts it.
   import type { ProfileId } from '../../repositories/profiles.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { presence } from '../../stores/presence.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
@@ -120,7 +121,11 @@
         {/if}
       </div>
       <div class="waiting-actions">
-        <PrimaryButton disabled={!picked || starting} onclick={startPickedScene} data-testid="start-scene-button">
+        <PrimaryButton
+          disabled={!picked || starting || auth.connectionError !== null}
+          onclick={startPickedScene}
+          data-testid="start-scene-button"
+        >
           <Icon name="play" filled />
           <span>{starting ? 'Запускаем…' : 'Запустить сцену'}</span>
         </PrimaryButton>

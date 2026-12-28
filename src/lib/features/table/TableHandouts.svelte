@@ -4,8 +4,10 @@
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { router } from '../../router/router.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { handouts } from '../../stores/handouts.svelte.ts'
   import { supabase } from '../../supabase/client.ts'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import CornerLoader from '../../ui/CornerLoader.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
@@ -86,7 +88,11 @@
     {#if handouts.failed}
       <NoticeBox tone="error">
         Находки не загрузились
-        {#snippet actions()}<SecondaryButton onclick={handouts.retry}>Повторить</SecondaryButton>{/snippet}
+        {#snippet actions()}{#if auth.connectionError}<ConnectionWait />{:else}<SecondaryButton
+              onclick={handouts.retry}
+            >
+              Повторить
+            </SecondaryButton>{/if}{/snippet}
       </NoticeBox>
     {:else}
       <CornerLoader>Загружаем находки…</CornerLoader>

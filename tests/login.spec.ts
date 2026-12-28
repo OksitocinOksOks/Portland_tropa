@@ -111,26 +111,30 @@ test('сохранённая сессия открывает адресован�
     .toBe('false')
 })
 
-test('сохранённая сессия остаётся открытой без связи; повтор проверяет сессию', async ({ asPlayer }) => {
+test('сохранённая сессия остаётся открытой без связи и продолжает сама', async ({ asPlayer }) => {
   await asPlayer.route(blockSupabase, (route) => route.abort())
   await asPlayer.goto('./#/table')
   await expect(table(asPlayer)).toBeVisible()
-  await expect(asPlayer.getByTestId('connection-overlay')).toContainText('Нет связи с сервером')
+  await expect(asPlayer.getByTestId('connection-strip')).toBeVisible()
+  // Nothing has been read: no made-up values
+  await expect(asPlayer.getByTestId('table-connection-wait')).toBeVisible()
+  await expect(asPlayer.getByTestId('character-stats-unknown')).toBeVisible()
+  await expect(asPlayer.getByTestId('character-stat')).toHaveCount(0)
 
   await asPlayer.unroute(blockSupabase)
-  await asPlayer.getByRole('button', { name: 'Повторить' }).click()
-  await expect(asPlayer.getByRole('heading', { name: 'Нет связи с сервером' })).toBeHidden()
+  await expect(asPlayer.getByTestId('connection-strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(asPlayer.getByTestId('character-stat').first()).toBeVisible()
 })
 
 // No reload or retry here: refreshing would rotate the refresh token that other tests share via .auth/player.json
-test('истёкший токен без связи: стол открыт, панель «Нет связи с сервером»', async ({ asPlayer }) => {
+test('истёкший токен без связи: стол открыт, под шапкой полоска', async ({ asPlayer }) => {
   test.setTimeout(60_000)
   await editStoredSession(asPlayer, { expires_at: 1 })
   await asPlayer.route(blockSupabase, (route) => route.abort())
   await asPlayer.goto('./#/table')
   await expect(table(asPlayer)).toBeVisible()
   // supabase-js retries the token refresh for up to 30 s before giving up
-  await expect(asPlayer.getByTestId('connection-overlay')).toContainText('Нет связи с сервером', { timeout: 40_000 })
+  await expect(asPlayer.getByTestId('connection-strip')).toBeVisible({ timeout: 40_000 })
 })
 
 test('сервер отклонил токен: экран выбора профиля, повторный вход сохраняет адрес', async ({ asPlayer }) => {

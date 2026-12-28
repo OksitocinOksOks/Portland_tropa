@@ -3,28 +3,27 @@
   import NewsTicker from '../ui/NewsTicker.svelte'
   import { isWindowTooSmall } from '../viewport/viewport.svelte.ts'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
-  import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
+  import ConnectionStrip from '../ui/ConnectionStrip.svelte'
   import InnerHeader from './InnerHeader.svelte'
   import SmallWindowNotice from './SmallWindowNotice.svelte'
 
   let {
     onlogout,
-    onretry,
     profileName,
     isMaster,
     activeRoute,
-    connectionLost,
+    connectionNotice,
     isReplaced = false,
     compact,
     footer,
     children,
   }: {
     onlogout: () => void
-    onretry: () => Promise<void>
     profileName?: string
     isMaster: boolean
     activeRoute: string
-    connectionLost: boolean
+    // The connection is lost: the section stays, and this line stands over it
+    connectionNotice?: string
     // Another layout is on the screen: only the opened section stays, hidden
     isReplaced?: boolean
     // A section on a smartphone: no header and ticker, the bar of the smartphone view under it
@@ -77,15 +76,16 @@
     <InnerHeader {onlogout} {profileName} {isMaster} {activeRoute} />
   {/if}
 
+  {#if connectionNotice && !isReplaced && !isTooSmall}
+    <div class="inner-layout-notice"><ConnectionStrip wrap={!!compact} text={connectionNotice} /></div>
+  {/if}
+
   {#if hasFitted || compact}
     <!-- Takes focus back when the phone closes and what opened it is gone -->
     <div class="inner-layout-content" class:is-covered={isTooSmall} inert={isTooSmall} tabindex="-1">
-      <div class="inner-layout-section" bind:this={section} inert={connectionLost}>
+      <div class="inner-layout-section" bind:this={section}>
         {@render children?.()}
       </div>
-      {#if connectionLost && !isReplaced}
-        <ConnectionLostOverlay {onretry} />
-      {/if}
     </div>
   {/if}
 
@@ -116,6 +116,14 @@
     overflow: auto;
     padding: 16px;
     outline: none;
+  }
+
+  /* In the free space between the buttons of the header and the section, so that nothing moves. Above the header:
+     its lower edge would take the hover */
+  .inner-layout-notice {
+    position: absolute;
+    z-index: 5;
+    inset: 54px 0 auto;
   }
 
   /* Both: a part of the map makes itself visible, and dialogs of the section are above the page */
@@ -151,10 +159,12 @@
     min-height: 0;
     container: compact-view / size;
 
+    > .inner-layout-notice,
     > .inner-layout-compact-top,
     > .inner-layout-compact-bottom {
       position: relative;
       z-index: 3;
+      inset: auto;
       flex: none;
       width: 100%;
       max-width: 560px;

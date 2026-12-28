@@ -10,11 +10,12 @@
   interface Props {
     npcs: SceneNpc[]
     isMaster: boolean
+    offline?: boolean
     assets: Pick<TableAssetUrls, 'url'>
     onreveal: (npcId: string, revealed: boolean) => void
   }
 
-  let { npcs, isMaster, assets, onreveal }: Props = $props()
+  let { npcs, isMaster, offline = false, assets, onreveal }: Props = $props()
 </script>
 
 <div class="npc-strip" data-testid="npc-strip">
@@ -41,6 +42,7 @@
             <button
               type="button"
               class="npc-strip-eye"
+              disabled={offline}
               aria-pressed={npc.revealed}
               aria-label="Игроки знают: {name}"
               title={npc.revealed

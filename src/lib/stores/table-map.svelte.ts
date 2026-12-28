@@ -12,7 +12,9 @@ import {
 } from '../repositories/table-map.ts'
 import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
-import { gameTable } from './game-table.svelte.ts'
+import { toAppError } from '../supabase/errors.ts'
+import { auth } from './auth.svelte.ts'
+import { gameTable, OFFLINE_ACTION } from './game-table.svelte.ts'
 import { createReloader, type Reloader } from './reloader.ts'
 
 const POINT_VISIBLE_MS = 4000
@@ -109,9 +111,14 @@ export function initTableMap(currentProfileId: ProfileId) {
       return { target, rows: target ? await listMapTokens(supabase, target.sceneId, target.mapId) : [] }
     },
     (value) => {
-      if (value.target === current) rows = value.rows
+      if (value.target ? isOpen(value.target) : !current) rows = value.rows
     },
-    (error) => gameTable.reportError(error),
+    (error) => {
+      // The strip under the header says it already
+      if (auth.connectionError && toAppError(error).kind === 'network') console.error(error)
+      else gameTable.reportError(error)
+    },
+    () => current && `map-tokens:${current.sceneId}:${current.mapId}`,
   )
   reloader = tokenReloader
   const reload = () => void tokenReloader.reload()
@@ -161,6 +168,7 @@ export function syncTableMap(sceneId: string | null, mapId: string | null) {
 async function changeToken(owner: TokenOwner, point: MapPoint | null) {
   const map = current
   if (!map) return
+  if (auth.connectionError) return gameTable.showMessage(OFFLINE_ACTION)
   const author = profileId
   const key = `${map.sceneId}:${map.mapId}:${ownerKey(owner)}`
   pendingMoves = { ...pendingMoves, [key]: { map, owner, point } }
@@ -211,6 +219,7 @@ export const tableMap = {
 
   async point({ x, y }: MapPoint) {
     if (!current || !profileId) return
+    if (auth.connectionError) return gameTable.showMessage(OFFLINE_ACTION)
     const point = { id: crypto.randomUUID(), mapId: current.mapId, profileId, x, y }
     sentPointIds.add(point.id)
     showPoint(point)

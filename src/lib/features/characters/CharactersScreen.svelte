@@ -3,6 +3,7 @@
   import { router } from '../../router/router.svelte.ts'
   import { auth } from '../../stores/auth.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
+  import { readFile, recall, startKeeping } from '../../stores/last-read.ts'
   import { supabase } from '../../supabase/client.ts'
   import { setNpcRevealed } from '../../repositories/game-table.ts'
   import { downloadSceneEditorAsset } from '../../repositories/scene-editor.ts'
@@ -18,6 +19,7 @@
   import CharacterCard from '../../ui/CharacterCard.svelte'
   import CharacterPortrait from '../../ui/CharacterPortrait.svelte'
   import CheckboxField from '../../ui/CheckboxField.svelte'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
   import IconButton from '../../ui/IconButton.svelte'
@@ -54,8 +56,11 @@
   let openings = $state(0)
   let secrets = $state<CharacterSecret[]>([])
   const SECRETS_ERROR = 'Не удалось загрузить тайны.'
+  const LAST_READ_KEY = 'characters'
   const CATALOG_ERROR = 'Не удалось загрузить каталог.'
   let error = $state('')
+  // Nothing has been read: a zero would look like lost characters
+  const isUnread = $derived(!catalog.length && !!auth.connectionError)
   let busy = $state(false)
   let loading = $state(true)
   let ready = $state(false)
@@ -134,18 +139,27 @@
   }
   async function loadSecrets() {
     const token = ++request
-    ready = false
-    secrets = []
+    const keep = startKeeping()
+    const key = `secrets:${selected}`
+    const kept = recall<CharacterSecret[]>(key)
+    ready = !!kept
+    secrets = kept ?? []
     if (!selected) return
     try {
       const result = await readCharacterSecrets(supabase, selected)
       if (token === request) {
+        keep(key, result)
         secrets = result
         ready = true
         if (error === SECRETS_ERROR) error = ''
       }
     } catch {
-      if (token === request) error = SECRETS_ERROR
+      if (token !== request) return
+      const last = recall<CharacterSecret[]>(key)
+      if (last) {
+        secrets = last
+        ready = true
+      } else error = SECRETS_ERROR
     }
   }
   const pending = new Set<string>()
@@ -153,7 +167,7 @@
     if (portraits[path] || pending.has(path)) return
     pending.add(path)
     try {
-      const blob = await downloadSceneEditorAsset(supabase, 'portraits', path)
+      const blob = await readFile('portraits', path, () => downloadSceneEditorAsset(supabase, 'portraits', path))
       if (catalog.some((c) => c.portrait_path === path)) portraits[path] = URL.createObjectURL(blob)
     } catch {
       /* The silhouette remains visible until the next refresh. */
@@ -163,47 +177,57 @@
   }
   async function refreshCatalog() {
     const token = ++version
+    const keep = startKeeping()
     void loadSecrets()
+    if (!catalog.length) showKept()
     try {
       const data = await listCharacters(supabase)
       if (token !== version) return
-      catalog = data
-      if (error === CATALOG_ERROR) error = ''
-      const requested = takeRequestedCharacter()
-      if (requested) {
-        const id = data.find((c) =>
-          'npcId' in requested ? c.npc_id === requested.npcId : c.profile_id === requested.profileId,
-        )?.id
-        if (id) selectCharacter(id)
-      }
-      if (!current && !isEditing) selected = ''
-      for (const path of Object.keys(portraits))
-        if (!data.some((c) => c.portrait_path === path)) {
-          URL.revokeObjectURL(portraits[path])
-          delete portraits[path]
-        }
-      for (const c of data) if (c.portrait_path) void loadPortrait(c.portrait_path)
+      keep(LAST_READ_KEY, data)
+      showCatalog(data)
     } catch {
-      if (token === version) error = CATALOG_ERROR
+      if (token !== version) return
+      if (!catalog.length) showKept()
+      // What is on the screen stays, and the strip under the header says why it is not fresh
+      if (!catalog.length || !auth.connectionError) error = CATALOG_ERROR
     } finally {
       if (token === version) loading = false
     }
   }
-  function clearSecrets() {
-    request++
-    ready = false
-    secrets = []
+  // Without a connection: what the catalog had when it was closed
+  function showKept() {
+    const kept = recall<Dossier[]>(LAST_READ_KEY)
+    if (!kept) return
+    showCatalog(kept)
+    loading = false
+  }
+  function showCatalog(data: Dossier[]) {
+    catalog = data
+    if (error === CATALOG_ERROR) error = ''
+    const requested = takeRequestedCharacter()
+    if (requested) {
+      const id = data.find((c) =>
+        'npcId' in requested ? c.npc_id === requested.npcId : c.profile_id === requested.profileId,
+      )?.id
+      if (id) selectCharacter(id)
+    }
+    if (!current && !isEditing) selected = ''
+    for (const path of Object.keys(portraits))
+      if (!data.some((c) => c.portrait_path === path)) {
+        URL.revokeObjectURL(portraits[path])
+        delete portraits[path]
+      }
+    for (const c of data) if (c.portrait_path) void loadPortrait(c.portrait_path)
   }
   $effect(() => guard.resume())
 
-  // «Нет связи с сервером» is gone. The first reading is onMount's
+  // The connection is back. The first reading is onMount's
   const reconnectionsAtStart = auth.reconnections
   $effect(() => {
     if (auth.reconnections !== reconnectionsAtStart) untrack(() => void refreshCatalog())
   })
 
   onMount(() => {
-    window.addEventListener('offline', clearSecrets)
     window.addEventListener('focus', refreshCatalog)
     router.setBeforeLeaveGuard(guard.allows)
     const askBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -217,7 +241,6 @@
       version++
       request++
       stop()
-      window.removeEventListener('offline', clearSecrets)
       window.removeEventListener('focus', refreshCatalog)
       router.setBeforeLeaveGuard(null)
       window.removeEventListener('beforeunload', askBeforeUnload)
@@ -274,11 +297,11 @@
   const relatedCharacters = $derived(current ? catalog.filter((c) => current?.relations.includes(c.id)) : [])
 </script>
 
-{#snippet filterOption(key: string, title: string, count: number, checked: boolean)}
+{#snippet filterOption(key: string, title: string, characters: Dossier[], checked: boolean)}
   <!-- «Все персонажи» only resets; a refused change keeps the box as it was -->
   <CheckboxField
     {checked}
-    {count}
+    count={isUnread ? undefined : characters.length}
     disabled={loading}
     data-filter={key === 'all' ? undefined : key}
     data-testid={key === 'all' ? 'character-reset' : undefined}
@@ -322,12 +345,12 @@
     {#if !compact || filtersOpen}
       <fieldset class="character-filter-list" disabled={loading}>
         <FieldLabel as="legend">Показать</FieldLabel>
-        {@render filterOption('all', 'Все персонажи', catalog.length, !active.length)}
+        {@render filterOption('all', 'Все персонажи', catalog, !active.length)}
         {#each filters as key}
           {@render filterOption(
             key,
             categories[key],
-            catalog.filter((c) => belongs(c, key)).length,
+            catalog.filter((c) => belongs(c, key)),
             active.includes(key),
           )}
         {/each}
@@ -351,14 +374,16 @@
       <NoticeBox role="alert" data-testid="character-error">
         {error}
         {#snippet actions()}
-          <SecondaryButton
-            onclick={() => {
-              error = ''
-              void refreshCatalog()
-            }}
-          >
-            Обновить
-          </SecondaryButton>
+          {#if auth.connectionError}<ConnectionWait />{:else}
+            <SecondaryButton
+              onclick={() => {
+                error = ''
+                void refreshCatalog()
+              }}
+            >
+              Обновить
+            </SecondaryButton>
+          {/if}
         {/snippet}
       </NoticeBox>
     {/if}

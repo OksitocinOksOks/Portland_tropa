@@ -329,6 +329,69 @@ test('NPC, которого открыли и сразу скрыли, оста�
   await expect(item).toHaveAttribute('data-revealed', 'false')
 })
 
+test('полоска «Нет связи» стоит под шапкой и ничего не сдвигает ни на столе, ни в других разделах', async ({
+  asMaster,
+  asPlayer,
+}) => {
+  await startScene(asMaster, asPlayer)
+  for (const page of [asMaster, asPlayer]) {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const places = async () => [
+      await page.getByTestId('character-card').boundingBox(),
+      await page.locator('.table-stage').boundingBox(),
+      await page.getByTestId('rules-button').boundingBox(),
+    ]
+    const before = await places()
+    await page.context().setOffline(true)
+    const strip = page.getByTestId('connection-strip')
+    await expect(strip).toBeVisible()
+    expect(await places()).toEqual(before)
+    const notice = (await strip.boundingBox())!
+    expect(notice.y + notice.height).toBeLessThanOrEqual(before[0]!.y)
+    expect(notice.y + notice.height).toBeLessThanOrEqual(before[2]!.y)
+    await page.context().setOffline(false)
+    await expect(strip).toHaveCount(0, { timeout: 20_000 })
+  }
+
+  await asPlayer.evaluate(() => (location.hash = '#/characters'))
+  const card = asPlayer.getByTestId('character-card').first()
+  await expect(card).toBeVisible()
+  const place = await card.boundingBox()
+  await asPlayer.context().setOffline(true)
+  const strip = asPlayer.getByTestId('connection-strip')
+  await expect(strip).toBeVisible({ timeout: 20_000 })
+  expect(await card.boundingBox()).toEqual(place)
+
+  // What does not fit is cut, the whole text is in the tooltip
+  await strip.hover()
+  await expect(strip).not.toHaveAttribute('title')
+  await strip.evaluate((element) => (element.style.width = '300px'))
+  await asPlayer.mouse.move(0, 300)
+  await strip.hover({ position: { x: 100, y: 10 } })
+  await expect(strip).toHaveAttribute('title', /связь вернётся/)
+})
+
+test('клик, до которого не дошла очередь из-за обрыва связи, не остаётся на экране', async ({ asMaster, asPlayer }) => {
+  const { master, npcId } = await startScene(asMaster, asPlayer)
+  const { held } = await holdWrites(asMaster, '**/rest/v1/npcs*')
+  const item = asMaster.locator(`[data-testid="npc-strip-item"][data-npc-id="${npcId}"]`)
+  const reveal = item.getByTestId('npc-strip-reveal')
+  for (const revealed of ['true', 'false', 'true']) {
+    await reveal.click()
+    await expect(item).toHaveAttribute('data-revealed', revealed)
+  }
+
+  await asMaster.context().setOffline(true)
+  await expect(asMaster.getByTestId('connection-strip')).toBeVisible()
+  await held[0].route.abort()
+  // The waiting click gets its turn while there is still no connection
+  await expect(asMaster.getByTestId('table-error')).toContainText('Это можно будет сделать', { timeout: 20_000 })
+  await asMaster.context().setOffline(false)
+  await expect(asMaster.getByTestId('connection-strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(item).toHaveAttribute('data-revealed', 'false')
+  expect(await must(master.from('npcs').select('revealed').eq('id', npcId).single())).toEqual({ revealed: false })
+})
+
 test('«Показать всем» открывает фото у игрока, даже скрытое, а «Убрать у всех» закрывает', async ({
   asMaster,
   asPlayer,

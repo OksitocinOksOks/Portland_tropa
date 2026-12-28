@@ -1598,7 +1598,7 @@ export type Database = {
         Returns: undefined
       }
       record_roll: {
-        Args: { p_label?: string; p_request_id?: string; p_stat?: string; p_value: number }
+        Args: { p_id?: string; p_label?: string; p_request_id?: string; p_stat?: string; p_value: number }
         Returns: {
           created_at: string
           id: string

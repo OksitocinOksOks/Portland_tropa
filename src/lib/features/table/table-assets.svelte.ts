@@ -1,6 +1,7 @@
 // Object URLs for private Storage files: downloaded with the participant's own rights, so a hidden photo
 // stays closed (docs/decisions.md, 2026-12-15). One instance per screen; dispose() revokes everything.
 import { downloadTableAsset, type TableAssetBucket } from '../../repositories/game-table.ts'
+import { readFile } from '../../stores/last-read.ts'
 import { supabase } from '../../supabase/client.ts'
 
 const RETRY_AFTER_MS = 10_000
@@ -32,7 +33,7 @@ export class TableAssetUrls {
 
   async #load(key: string, bucket: TableAssetBucket, path: string) {
     try {
-      const blob = await downloadTableAsset(supabase, bucket, path)
+      const blob = await readFile(bucket, path, () => downloadTableAsset(supabase, bucket, path))
       if (this.#disposed) return
       this.#urls[key] = URL.createObjectURL(blob)
       this.#failedAt.delete(key)

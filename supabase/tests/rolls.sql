@@ -44,6 +44,16 @@ begin
   assert pg_temp.refused($q$select public.record_roll(21)$q$) = '23514', 'value over 20';
   assert pg_temp.refused($q$select public.record_roll(5, repeat('я', 41))$q$) = '23514', 'long label';
   assert pg_temp.refused($q$select public.record_roll(5, 'Сила', 'strength')$q$) = '22023', 'unknown stat';
+  -- A roll sent again after a lost answer
+  v_old := gen_random_uuid();
+  v_roll := public.record_roll(8, 'Удача', null, null, v_old);
+  assert v_roll.id = v_old, 'the id of the browser';
+  v_roll := public.record_roll(9, 'Атака', null, null, v_old);
+  assert v_roll.value = 8 and v_roll.label = 'Удача', 'the first one stays';
+  assert (select count(*) from public.rolls where id = v_old) = 1, 'written once';
+  perform pg_temp.act_as('player_2');
+  assert pg_temp.refused(format('select public.record_roll(5, null, null, null, %L)', v_old)) = '23505', 'the id of another player';
+  perform pg_temp.act_as('player_1');
   -- The previous version of the site
   insert into public.rolls (profile_id, value) values ('player_1', 7);
   assert pg_temp.refused($q$insert into public.rolls (profile_id, value) values ('player_2', 7)$q$) = '42501', 'roll for another';
@@ -77,6 +87,16 @@ begin
   assert v_roll.label = 'Менталка' and v_roll.stat_value = 6, 'the label comes from the request';
   assert not exists (select from public.roll_requests), 'the request is closed';
 
+  -- Sent again when the master has already asked for the next roll
+  perform pg_temp.act_as('master');
+  perform public.request_rolls(array['player_1'], 'Атака');
+  perform pg_temp.act_as('player_1');
+  select id into v_request from public.roll_requests;
+  perform public.record_roll(12, null, null, v_request, v_roll.id);
+  assert exists (select from public.roll_requests where id = v_request), 'a repeated roll closes no request';
+  perform pg_temp.act_as('master');
+  delete from public.roll_requests where id = v_request;
+
   perform pg_temp.act_as('master');
   select id into v_request from public.roll_requests where profile_id = 'player_2';
   perform pg_temp.act_as('player_1');
@@ -109,6 +129,7 @@ $$;
 reset role;
 do $$
 begin
+  assert not has_function_privilege('anon', 'public.record_roll(integer, text, text, uuid, uuid)', 'execute'), 'a guest rolls';
   assert not exists (
     select from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'hidden_rolls'
   ), 'hidden rolls must stay out of Realtime';

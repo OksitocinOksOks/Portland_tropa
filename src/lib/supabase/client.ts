@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { isConnectionKnownLost, reportConnectionDoubt } from './connection.ts'
 import type { Database } from './database.types.ts'
+import { toAppError } from './errors.ts'
 
 // Requests that hang longer than this count as "no connection" (state 7)
 const TIMEOUT_MS = 10000
@@ -62,12 +64,26 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
           forgetRefreshFailure()
           // Status 0, so toAppError makes it `network`. The refresh has been repeated for up to 30 s already:
           // with this name postgrest-js does not start it three times more before it reports the failure
-          throw new DOMException('The session token could not be refreshed', 'AbortError')
+          const error = new DOMException('The session token could not be refreshed', 'AbortError')
+          reportConnectionDoubt(toAppError(error, 0))
+          throw error
         }
         const timeout = AbortSignal.timeout(TIMEOUT_MS)
         // ponytail: AbortSignal.any needs Safari 17.4+; older browsers keep the caller's signal and lose the timeout
         const signal = !init.signal ? timeout : AbortSignal.any ? AbortSignal.any([timeout, init.signal]) : init.signal
-        return fetch(url, { ...init, signal })
+        try {
+          const response = await fetch(url, { ...init, signal })
+          if (response.status >= 500) reportConnectionDoubt()
+          return response
+        } catch (error) {
+          // Aborted by the caller: says nothing about the connection
+          if (init.signal?.aborted) throw error
+          reportConnectionDoubt()
+          // postgrest-js repeats a failed read three times by itself. While the connection is known to be lost that
+          // only multiplies the requests: with this name it does not
+          if (isConnectionKnownLost()) throw new DOMException(String(error), 'AbortError')
+          throw error
+        }
       },
     },
   },

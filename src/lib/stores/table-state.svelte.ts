@@ -48,6 +48,9 @@ export function initTableState() {
 }
 
 export const tableState = {
+  get loaded() {
+    return state !== null
+  },
   get activeSceneId() {
     return state?.active_scene_id ?? null
   },

@@ -21,11 +21,13 @@
   import { readHistorySnapshot } from './history-snapshot.ts'
   import { ScenePhotoCopy } from './scene-photo-copy.svelte.ts'
   import NoticeBox from '../../ui/NoticeBox.svelte'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import DialogPanel from '../../ui/DialogPanel.svelte'
   import PrimaryButton from '../../ui/PrimaryButton.svelte'
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
   import { SavedNotice } from '../../ui/saved-notice.svelte.ts'
   import { router } from '../../router/router.svelte.ts'
+  import { readFile, recall, startKeeping } from '../../stores/last-read.ts'
   import { supabase } from '../../supabase/client.ts'
   import {
     addSceneEditorSceneNpc,
@@ -61,6 +63,7 @@
   import { nextOrder } from '../../repositories/locations.ts'
   import { AppError, isWriteRefused } from '../../supabase/errors.ts'
   import { areNpcStatsValid, type NpcStats } from './validation.ts'
+  import { copyFields, FIELD_GROUPS, isGroupEqual, mergeForm, type FormField } from './form-merge.ts'
   import { ImageProcessingError, prepareImage } from './image-processing.ts'
   import { resetSceneEditorTableStatus, sceneEditorTableStatus } from './table-status.svelte.ts'
   import { auth } from '../../stores/auth.svelte.ts'
@@ -131,11 +134,18 @@
   // Differs from every map and from «no map»
   const MAP_NOT_OPENED = 'not-opened'
   let loading = $state(true)
+  let retrying = $state(false)
   let saving = $state(false)
   let saveError = $state(false)
   // Players read the title and the line of the scene on the table: what is being typed there waits until the master
   // leaves the field, even when something else is saved meanwhile
   let heldField = $state<HeldField | null>(null)
+  // Changed here and on another device meanwhile: not sent until the master presses «Сохранить»
+  let conflicts = $state<FormField[]>([])
+  // The connection was lost: before anything is sent, the entry is compared with what the server has now
+  let isStale = false
+  // What went to the server last: its answer may be lost
+  let sentSnapshot: FormSnapshot | null = null
   let titleError = $state(false)
   let errorMessage = $state('')
   let pendingAction = $state<PendingAction | null>(null)
@@ -432,7 +442,13 @@
     if (isDirty) return 'dirty'
     return isNewDraft ? 'idle' : 'saved'
   })
+  const conflictNote = $derived.by(() => {
+    if (!conflicts.length) return ''
+    const names = conflicts.map((field) => FIELD_NAMES[field]).join(', ')
+    return `Изменилось и на другом устройстве: ${names}. Здесь твой вариант, «Сохранить» запишет его поверх.`
+  })
   const saveBlockedReason = $derived.by(() => {
+    if (conflictNote && canSave) return conflictNote
     if (!formOpen || readOnly || !isDirty || canSave) return ''
     const start = isNewDraft ? 'Чтобы сохранить,' : 'Сохранится, когда'
     if (!hasTitle) {
@@ -548,11 +564,23 @@
     })
   })
 
-  // «Нет связи с сервером» is gone. The first reading is onMount's
+  // The connection is back. The first reading is onMount's
   const reconnectionsAtStart = auth.reconnections
   $effect(() => {
     if (auth.reconnections !== reconnectionsAtStart)
-      untrack(() => void reloadData({ preserveForm: isDirty || formOpen }))
+      untrack(() => {
+        if (saveError) errorMessage = ''
+        // Reads first, then sends what is still not saved. A new scene or NPC waits for its button.
+        // A save that began before the loss may still be waiting for its answer
+        void Promise.resolve(activeSavePromise).then(() => {
+          if (isDestroyed) return
+          if (hasFieldsToSave() && canAutosave()) void saveReadyChanges()
+          else void reloadData({ preserveForm: isDirty || formOpen })
+        })
+      })
+  })
+  $effect(() => {
+    if (auth.connectionError) isStale = true
   })
 
   // The router's guard: true to leave now, false when proceed runs later or never.
@@ -651,7 +679,7 @@
     const existingRequest = assetPreviewRequests.get(key)
     if (existingRequest) return existingRequest
 
-    const request = downloadSceneEditorAsset(supabase, bucket, path)
+    const request = readFile(bucket, path, () => downloadSceneEditorAsset(supabase, bucket, path))
       .then((file) => {
         // The asset may have been removed or replaced while it was downloading
         if (!isDestroyed && isAssetInData(bucket, path)) setAssetPreview(bucket, path, file)
@@ -690,7 +718,8 @@
 
   function captureForSave(): FormSnapshot {
     const snapshot = captureSnapshot()
-    return heldField && savedSnapshot ? { ...snapshot, [heldField]: savedSnapshot[heldField] } : snapshot
+    if (!savedSnapshot) return snapshot
+    return copyFields(snapshot, savedSnapshot, heldField ? [heldField, ...conflicts] : conflicts)
   }
 
   function areSnapshotsEqual(a: FormSnapshot, b: FormSnapshot): boolean {
@@ -711,7 +740,7 @@
   function getErrorMessage(error: unknown) {
     if (error instanceof AppError) {
       if (error.kind === 'forbidden') return 'Нет прав для работы с редактором.'
-      if (error.kind === 'network') return 'Не удалось связаться с базой данных. Проверь подключение и повтори попытку.'
+      if (error.kind === 'network') return 'Не удалось связаться с сервером.'
       if (error.kind === 'rate-limit') return 'Слишком много запросов. Подожди немного и повтори попытку.'
       if (error.kind === 'not-found' || error.kind === 'server') return error.message
     }
@@ -970,8 +999,31 @@
   }
 
   // ---------- loading and switching ----------
+  const LAST_READ_KEY = 'scene-editor'
+
+  function showData(loaded: SceneEditorData, preserveForm: boolean) {
+    data = { ...loaded, npcs: sortNpcs(loaded.npcs) }
+    if (!preserveForm && !isDirty && !saving) {
+      if (selectedId) loadEntryFields(loaded, selectedId)
+    } else mergeEntryFields(loaded)
+    if (placeToRestore) {
+      const place = placeToRestore
+      placeToRestore = null
+      editorPlace.forget()
+      restorePlace(place)
+    }
+  }
+
+  // Without a connection: what the editor had when it was closed
+  function showKept() {
+    const kept = recall<SceneEditorData>(LAST_READ_KEY)
+    if (kept) showData(kept, false)
+  }
+
   async function reloadData({ preserveForm = false }: { preserveForm?: boolean } = {}): Promise<boolean> {
     const currentLoad = ++loadVersion
+    const keep = startKeeping()
+    if (!data) showKept()
     // Refreshes after a save or an action keep the editor on screen without the loading banner
     if (!data) loading = true
     // A background refresh, such as a new scene on the table, must not hide why the last save failed
@@ -985,24 +1037,30 @@
         // A closed editor must not take the waiting scene from the next one
         if (isDestroyed || currentLoad !== loadVersion) return true
       } while (versionBeforeRead !== dataVersion)
-      data = { ...loaded, npcs: sortNpcs(loaded.npcs) }
-      if (!preserveForm && !isDirty && !saving) {
-        if (selectedId) loadEntryFields(loaded, selectedId)
-      }
-      if (placeToRestore) {
-        const place = placeToRestore
-        placeToRestore = null
-        editorPlace.forget()
-        restorePlace(place)
-      }
+      keep(LAST_READ_KEY, loaded)
+      isStale = false
+      showData(loaded, preserveForm)
       return true
     } catch (error) {
       if (currentLoad !== loadVersion) return false
       console.error(error)
-      errorMessage = getErrorMessage(error)
+      if (!data) showKept()
+      // What is on the screen stays, and the strip under the header says why it is not fresh
+      if (!data || !auth.connectionError) errorMessage = getErrorMessage(error)
       return false
     } finally {
       if (currentLoad === loadVersion) loading = false
+    }
+  }
+
+  // One press, one attempt. Without a connection there is no button: the data are read again when it is back
+  async function retryLoading() {
+    if (retrying) return
+    retrying = true
+    try {
+      await reloadData({ preserveForm: isDirty || formOpen })
+    } finally {
+      retrying = false
     }
   }
 
@@ -1026,29 +1084,70 @@
     imageUploadError = ''
   }
 
-  function loadEntryFields(source: SceneEditorData, id: string) {
+  function readEntry(source: SceneEditorData, id: string): FormSnapshot | null {
     if (selectedTab === 'npcs') {
       const npc = source.npcs.find((item) => item.id === id)
-      if (!npc) return
-      title = npc.name
-      alias = npc.alias
-      sceneLineText = ''
-      masterNotes = source.npcNotes.get(id) ?? ''
-      locationId = ''
-      selectedMapId = ''
-      stats = { sleep: npc.sleep, hunger: npc.hunger, physical: npc.physical, mental: npc.mental }
-    } else {
-      const scene = source.scenes.find((item) => item.id === id)
-      if (!scene) return
-      title = scene.title
-      alias = ''
-      locationId = scene.location_id ?? ''
-      selectedMapId = scene.selected_map_id ?? ''
-      sceneLineText = scene.scene_line_text
-      masterNotes = source.sceneNotes.get(id) ?? ''
-      stats = { ...DEFAULT_STATS }
+      if (!npc) return null
+      return {
+        title: npc.name,
+        alias: npc.alias,
+        sceneLineText: '',
+        masterNotes: source.npcNotes.get(id) ?? '',
+        locationId: '',
+        selectedMapId: '',
+        stats: { sleep: npc.sleep, hunger: npc.hunger, physical: npc.physical, mental: npc.mental },
+      }
     }
+    const scene = source.scenes.find((item) => item.id === id)
+    if (!scene) return null
+    return {
+      title: scene.title,
+      alias: '',
+      locationId: scene.location_id ?? '',
+      selectedMapId: scene.selected_map_id ?? '',
+      sceneLineText: scene.scene_line_text,
+      masterNotes: source.sceneNotes.get(id) ?? '',
+      stats: { ...DEFAULT_STATS },
+    }
+  }
+
+  function showFields(fields: FormSnapshot) {
+    title = fields.title
+    alias = fields.alias
+    sceneLineText = fields.sceneLineText
+    masterNotes = fields.masterNotes
+    locationId = fields.locationId
+    selectedMapId = fields.selectedMapId
+    stats = { ...fields.stats }
+  }
+
+  function loadEntryFields(source: SceneEditorData, id: string) {
+    const entry = readEntry(source, id)
+    if (!entry) return
+    forgetConflicts()
+    showFields(entry)
     savedSnapshot = captureSnapshot()
+  }
+
+  function forgetConflicts() {
+    conflicts = []
+    sentSnapshot = null
+  }
+
+  // The form stays with what is typed in it, and takes the rest of the entry from the server
+  function mergeEntryFields(source: SceneEditorData) {
+    const server = selectedId && savedSnapshot ? readEntry(source, selectedId) : null
+    if (!server || !savedSnapshot) return
+    // The scene is saved, but its map is still to be opened
+    if (savedSnapshot.selectedMapId === MAP_NOT_OPENED) server.selectedMapId = MAP_NOT_OPENED
+    const merged = mergeForm(savedSnapshot, captureSnapshot(), server, sentSnapshot)
+    showFields(merged.form)
+    savedSnapshot = server
+    // One that is still not solved stays, though the server has not changed since
+    conflicts = FIELD_GROUPS.flat().filter(
+      (field) =>
+        merged.conflicts.includes(field) || (conflicts.includes(field) && !isGroupEqual([field], merged.form, server)),
+    )
   }
 
   function resetEditingState() {
@@ -1058,6 +1157,7 @@
     disarmDelete()
     saveError = false
     heldField = null
+    forgetConflicts()
     titleError = false
     errorMessage = ''
     copyError = ''
@@ -1247,7 +1347,7 @@
     if (selectedTab === 'npcs') {
       const prev = savedSnapshot
       const wasNew = selectedId === null
-      const statsChanged = !prev || JSON.stringify(snapshot.stats) !== JSON.stringify(prev.stats)
+      const statsChanged = !prev || !isGroupEqual(['stats'], snapshot, prev)
       const notesChanged = wasNew ? snapshot.masterNotes !== '' : snapshot.masterNotes !== prev?.masterNotes
 
       if (wasNew || statsChanged) {
@@ -1270,7 +1370,7 @@
           title: saved.name,
           alias: saved.alias,
           stats: { sleep: saved.sleep, hunger: saved.hunger, physical: saved.physical, mental: saved.mental },
-          masterNotes: wasNew ? '' : (prev?.masterNotes ?? ''),
+          ...(wasNew ? { masterNotes: '' } : {}),
         }
       }
 
@@ -1289,17 +1389,14 @@
 
     if (selectedTab === 'scenes') {
       const prev = savedSnapshot
-      const entityChanged =
-        selectedId === null ||
-        !prev ||
-        snapshot.title.trim() !== prev.title.trim() ||
-        snapshot.locationId !== prev.locationId ||
-        snapshot.selectedMapId !== prev.selectedMapId ||
-        snapshot.sceneLineText !== prev.sceneLineText
+      const isChanged = (group: FormField[]) => selectedId === null || !prev || !isGroupEqual(group, snapshot, prev)
+      const titleChanged = isChanged(['title'])
+      const placeChanged = isChanged(['locationId', 'selectedMapId'])
+      const lineChanged = isChanged(['sceneLineText'])
       const notesChanged =
         selectedId === null ? snapshot.masterNotes !== '' : snapshot.masterNotes !== prev?.masterNotes
 
-      if (entityChanged) {
+      if (titleChanged || placeChanged || lineChanged) {
         const wasNew = selectedId === null
         const values = {
           title: snapshot.title.trim(),
@@ -1307,23 +1404,27 @@
           selected_map_id: snapshot.selectedMapId || null,
           scene_line_text: snapshot.sceneLineText,
         }
+        // Only what is changed here: the rest could be changed on another device
         const saved = selectedId
-          ? await updateSceneEditorScene(supabase, selectedId, values)
+          ? await updateSceneEditorScene(supabase, selectedId, {
+              ...(titleChanged && { title: values.title }),
+              ...(placeChanged && { location_id: values.location_id, selected_map_id: values.selected_map_id }),
+              ...(lineChanged && { scene_line_text: values.scene_line_text }),
+            })
           : await createSceneEditorScene(supabase, values)
         selectedId = saved.id
         draftOpen = false
         upsertSceneInData(saved)
         savedSnapshot = {
           ...(savedSnapshot ?? snapshot),
-          title: saved.title,
-          locationId: saved.location_id ?? '',
-          selectedMapId: saved.selected_map_id ?? '',
-          sceneLineText: saved.scene_line_text,
-          masterNotes: wasNew ? '' : (prev?.masterNotes ?? ''),
+          ...(titleChanged && { title: saved.title }),
+          ...(placeChanged && { locationId: saved.location_id ?? '', selectedMapId: saved.selected_map_id ?? '' }),
+          ...(lineChanged && { sceneLineText: saved.scene_line_text }),
+          ...(wasNew && { masterNotes: '' }),
         }
         // On the table a new map is chosen to be seen. A scene in preparation leaves it closed.
         const mapId = saved.selected_map_id
-        if (saved.status === 'active' && mapId && mapId !== prev?.selectedMapId) {
+        if (placeChanged && saved.status === 'active' && mapId && mapId !== prev?.selectedMapId) {
           // After the eyes pressed before it, and before those pressed later
           const opening = metadataQueue.then(async () => {
             const isClosed = data?.maps.some((map) => map.id === mapId && !map.is_open_to_players)
@@ -1360,9 +1461,15 @@
 
     try {
       do {
+        while (isStale) {
+          // One request less: the answer is known. The return of the connection saves again
+          if (auth.connectionError) throw new AppError('network', 'The connection is lost')
+          if (!(await reloadData({ preserveForm: true }))) throw new AppError('network', 'The entry is not read')
+        }
         do {
           const snapshot = captureForSave()
           if (savedSnapshot && areSnapshotsEqual(snapshot, savedSnapshot)) continue
+          sentSnapshot = snapshot
           await persistSnapshot(snapshot)
         } while (hasFieldsToSave() && canSave)
 
@@ -1372,6 +1479,7 @@
       return true
     } catch (error) {
       console.error(error)
+      if (error instanceof AppError && error.kind === 'network') isStale = true
       errorMessage = getErrorMessage(error)
       saveError = true
       return false
@@ -1380,10 +1488,18 @@
     }
   }
 
-  // Everything typed, a held field included
-  function saveChanges(): Promise<boolean> {
+  // Everything typed, a held field included. A conflict is not solved by leaving the form or starting the scene
+  async function saveChanges(): Promise<boolean> {
     heldField = null
-    return saveReadyChanges()
+    const saved = await saveReadyChanges()
+    if (saved && conflicts.length) errorMessage = conflictNote
+    return saved && !conflicts.length
+  }
+
+  // «Сохранить»: the master has read what differs and chooses what is in the form
+  function saveOverConflicts(): Promise<boolean> {
+    conflicts = []
+    return saveChanges()
   }
 
   function hasFieldsToSave() {
@@ -1444,7 +1560,7 @@
     // Another window is on top, and the field keeps its focus
     if (heldField && document.activeElement === event.target) return
     heldField = null
-    if (isDirty && canAutosave()) void saveReadyChanges()
+    if (hasFieldsToSave() && canAutosave()) void saveReadyChanges()
   }
 
   // A new scene or NPC is made only by the button
@@ -1454,7 +1570,7 @@
 
   // A save that has failed is asked about instead
   function canSaveBeforeLeaving() {
-    return !!activeSavePromise || (isDirty && canAutosave() && !saveError)
+    return !!activeSavePromise || (isDirty && canAutosave() && !saveError && !conflicts.length)
   }
 
   // Waits for the running save itself: saveChanges answers at once when the form cannot be saved any more
@@ -1487,7 +1603,7 @@
     const action = pendingAction
     confirmSaving = true
     try {
-      const saved = await saveChanges()
+      const saved = await saveOverConflicts()
       if (!saved) {
         pendingAction = null
         return
@@ -1847,8 +1963,8 @@
     locations={locationOptions}
     showTableLink={selectedTab === 'scenes' && selectedScene?.status === 'active'}
     showDiscardDraft={isNewDraft}
-    showDiscardChanges={!isNewDraft && isDirty && !saving && (saveError || !canSave)}
-    onSave={saveChanges}
+    showDiscardChanges={!isNewDraft && isDirty && !saving && (saveError || !canSave || conflicts.length > 0)}
+    onSave={saveOverConflicts}
     onDelete={requestDelete}
     onStart={startSelectedScene}
     onRestore={restoreSelectedScene}
@@ -1860,12 +1976,15 @@
   {#if loading || errorMessage}
     <div class="scene-editor-feedback" data-testid="scene-editor-feedback" role={errorMessage ? 'alert' : 'status'}>
       <span>{errorMessage || 'Загружаем данные…'}</span>
-      {#if errorMessage}
+      {#if errorMessage && auth.connectionError}
+        <ConnectionWait />
+      {:else if errorMessage}
         <SecondaryButton
           data-testid="scene-editor-retry-button"
-          onclick={() => reloadData({ preserveForm: isDirty || formOpen })}
+          disabled={retrying}
+          onclick={() => void retryLoading()}
         >
-          Повторить
+          {retrying ? 'Загружаем…' : 'Повторить'}
         </SecondaryButton>
       {/if}
     </div>

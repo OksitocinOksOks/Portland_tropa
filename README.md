@@ -323,6 +323,7 @@ src/
       presence.svelte.ts участники в сети через Presence
       phone.svelte.ts    телефон персонажа: непрочитанные, переписка, отправка
       handouts.svelte.ts находки: список, новые для игрока, просмотр поверх раздела
+      roll-outbox.svelte.ts свои броски, которые ещё не дошли до сервера
       reloader.ts        перечитка по сигналу без устаревших ответов
       table-state.svelte.ts состояние сцены и строка стола через Realtime
       table-map.svelte.ts   фишки на карте и указатель «смотрите сюда»
@@ -331,6 +332,7 @@ src/
       router.svelte.ts   адрес раздела после #
     supabase/
       client.ts          клиент Supabase (таймаут запросов 10 с → «нет связи»)
+      connection.ts      сигнал «возможно, связь пропала» от запросов и каналов
       realtime.ts        openChannel: канал Realtime, который открывается с токеном и заново после закрытия
       errors.ts          AppError и toAppError: ошибки Supabase → понятный экрану kind
       database.types.ts  типы базы, генерирует `npm run gen:types`, руками не правим
@@ -352,7 +354,6 @@ src/
       InnerLayout.svelte раскладка внутренних страниц: статичный фон, шапка и бегущая строка (или своя нижняя плашка раздела)
       InnerHeader.svelte общая шапка внутренних страниц
       CompactLayout.svelte раскладка смартфона игрока
-      ConnectionLostOverlay.svelte панель «Нет связи с сервером»
       SmallWindowNotice.svelte заглушка мастера для окна меньше минимального размера
     ui/
       DialogPanel.svelte панель-диалог поверх сцены
