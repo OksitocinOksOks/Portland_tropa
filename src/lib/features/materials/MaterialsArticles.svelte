@@ -22,7 +22,7 @@
   }
   let { isMaster, guard, assets, tabs }: Props = $props()
 
-  const feed = new MaterialsFeed<WorldArticle[]>(() => listWorldArticles(supabase))
+  const feed = new MaterialsFeed<WorldArticle[]>(() => listWorldArticles(supabase), 'articles')
   onMount(() => feed.start())
 
   const panel = new MaterialsPanel(

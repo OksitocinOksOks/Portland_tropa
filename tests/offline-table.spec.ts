@@ -2,7 +2,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { clientFor, test, expect } from './fixtures.ts'
 import { mockRealtime } from './realtime-mock.ts'
-import { PLAYER_ID } from './test-profiles.ts'
+import { PLAYER_ID, PLAYER_PASSWORD } from './test-profiles.ts'
 
 const RECOVERY = { timeout: 20_000 }
 
@@ -65,7 +65,6 @@ test('без связи стол остаётся, бросок ждёт отп�
 
   await page.context().setOffline(true)
   await expect(strip(page)).toBeVisible()
-  await expect(page.getByTestId('connection-overlay')).toHaveCount(0)
 
   await page.getByTestId('roll-button').click()
   await expect(waitingRolls(page)).toHaveCount(1)
@@ -139,15 +138,16 @@ for (const { name, onServer, expected } of [
 
     // Another section and back: the text is kept in the browser
     await page.getByTestId('header-characters-link').click()
-    await expect(page.getByTestId('connection-overlay')).toBeVisible()
+    await expect(page.getByTestId('character-error')).toBeVisible()
+    await expect(strip(page)).toBeVisible()
     await page.getByTestId('header-table-link').click()
-    // The panel of the previous section is gone: the new table has read nothing and must not show made-up values
-    await expect(page.getByTestId('table-screen')).toBeVisible()
-    await expect(page.getByTestId('connection-overlay')).toBeVisible()
-    await expect(strip(page)).toHaveCount(0)
+    // The table shows what it had
+    await expect(page.getByTestId('roll-log')).toHaveAttribute('data-loaded', 'true')
+    await expect(page.getByTestId('character-stat').first()).toBeVisible()
+    await expect(field).toHaveValue('Было и стало')
 
     await page.context().setOffline(false)
-    await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
+    await expect(strip(page)).toHaveCount(0, RECOVERY)
     await expect.poll(() => content, RECOVERY).toBe(expected)
     await expect(field).toHaveValue(expected)
     expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('.note.')))).toEqual([])
@@ -236,4 +236,71 @@ test('редактор сцен без связи ждёт сеть без кн�
     await client.rpc('delete_scene', { p_scene_id: scene!.id })
     await client.from('locations').delete().eq('id', location!.id)
   }
+})
+
+const SECTIONS = [
+  { hash: '#/materials', shown: 'materials-card' },
+  { hash: '#/characters', shown: 'character-card' },
+  { hash: '#/scene-editor', shown: 'scene-editor-list-item' },
+  { hash: '#/players', shown: 'players-card' },
+]
+
+test('без связи разделы, открытые раньше, показывают загруженное', async ({ asMaster: page }) => {
+  await page.goto('./#/table')
+  await expect(page.getByTestId('table-screen')).toBeVisible()
+  const master = await clientFor(page)
+  const { data: location, error } = await master
+    .from('locations')
+    .insert({ title: `e2e-offline-${Date.now()}` })
+    .select('id')
+    .single()
+  if (error) throw error
+  const { data: scene, error: sceneError } = await master
+    .from('scenes')
+    .insert({ location_id: location.id, title: 'e2e-offline' })
+    .select('id')
+    .single()
+  if (sceneError) throw sceneError
+  try {
+    const open = (hash: string) => page.evaluate((next) => void (window.location.hash = next), hash)
+    for (const { hash, shown } of SECTIONS) {
+      await open(hash)
+      await expect(page.getByTestId(shown).first()).toBeVisible()
+    }
+    await open('#/table')
+    await expect(page.getByTestId('character-stat').first()).toBeVisible()
+    await page.context().setOffline(true)
+    await expect(strip(page)).toBeVisible()
+    for (const { hash, shown } of SECTIONS) {
+      await open(hash)
+      await expect(page.getByTestId(shown).first()).toBeVisible()
+      await expect(strip(page)).toBeVisible()
+    }
+    await expect(page.locator('[role="alert"]')).toHaveCount(0)
+  } finally {
+    await page.context().setOffline(false)
+    await master.rpc('delete_scene', { p_scene_id: scene.id })
+    await master.from('locations').delete().eq('id', location.id)
+  }
+})
+
+// An own session: signing out ends it
+test('после «Выйти» загруженное без связи не показывается', async ({ page }) => {
+  const signIn = async () => {
+    await page.locator(`[data-testid="profile-tile"][data-profile-id="${PLAYER_ID}"]`).click()
+    await page.getByTestId('password-input').fill(PLAYER_PASSWORD)
+    await page.getByTestId('login-submit').click()
+    await expect(page.getByTestId('character-stat').first()).toBeVisible()
+  }
+  await page.goto('./')
+  await signIn()
+  await page.getByTestId('header-characters-link').click()
+  await expect(page.getByTestId('character-card').first()).toBeVisible()
+  await page.getByTestId('logout-button').click()
+  await signIn()
+  await page.context().setOffline(true)
+  await expect(strip(page)).toBeVisible()
+  await page.getByTestId('header-characters-link').click()
+  await expect(page.getByTestId('character-error')).toBeVisible()
+  await expect(page.getByTestId('character-card')).toHaveCount(0)
 })

@@ -19,6 +19,7 @@
   import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
   import ConfirmButton from '../../ui/ConfirmButton.svelte'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
   import IconButton from '../../ui/IconButton.svelte'
@@ -118,6 +119,8 @@
   })
 
   const sceneActive = $derived(tableState.activeSceneId !== null)
+  // Whether there is a scene has never been read: neither «Ждём мастера» nor «Загружаем сцену…» would be true
+  const isUnknown = $derived(offline && !tableState.loaded)
   const data = $derived(
     gameTable.activeScene && gameTable.activeScene.scene.id === tableState.activeSceneId ? gameTable.activeScene : null,
   )
@@ -357,7 +360,10 @@
   <section class="table-center" aria-label="Сцена">
     <div class="table-scene-header">
       <div class="table-scene-name">
-        {#if sceneActive}
+        {#if isUnknown}
+          <FieldLabel as="p"><span>Сцена</span></FieldLabel>
+          <BlockTitle data-testid="scene-title">Не загружена</BlockTitle>
+        {:else if sceneActive}
           <FieldLabel as="p"><span>Активная сцена</span></FieldLabel>
           <BlockTitle data-testid="scene-title">{data?.scene.title ?? 'Загружаем сцену…'}</BlockTitle>
         {:else}
@@ -397,7 +403,11 @@
     {/if}
 
     <div class="table-stage">
-      {#if !sceneActive}
+      {#if isUnknown || (offline && sceneActive && !data)}
+        <div class="table-view" data-testid="table-connection-wait">
+          <div class="table-view-empty is-message"><ConnectionWait /></div>
+        </div>
+      {:else if !sceneActive}
         {#if profileId}<TableWaitingView {isMaster} {profileId} />{/if}
         {#if isMaster && playedLocation}
           <TableOpenLocation location={playedLocation} onclose={() => (playedLocation = null)} />
@@ -682,6 +692,11 @@
     font: 500 11px/1.2 var(--font-mono);
     letter-spacing: 0.1em;
     text-transform: uppercase;
+  }
+
+  .table-view-empty.is-message {
+    letter-spacing: normal;
+    text-transform: none;
   }
 
   .table-view-tag {

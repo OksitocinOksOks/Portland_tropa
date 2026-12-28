@@ -4,6 +4,7 @@ import { forgetRefreshFailure, hasStoredSession, supabase } from '../supabase/cl
 import { AppError, isSessionOver, toAppError } from '../supabase/errors.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { profiles, setProfiles } from './profiles.svelte.ts'
+import { forgetLastRead } from './last-read.ts'
 import { createReloader } from './reloader.ts'
 
 export type AuthStatus = 'checking' | 'signed-out' | 'signed-in'
@@ -37,6 +38,7 @@ function handleSignedOut() {
   clearTimeout(retryTimer)
   status = 'signed-out'
   entryPending = false
+  forgetLastRead()
   clearProfile()
   connectionError = null
   verified = false
@@ -46,7 +48,7 @@ function isConnectionError(error: AppError) {
   return error.kind === 'network' || error.kind === 'server'
 }
 
-// The section stays open under «Нет связи с сервером» and opens by itself when the server answers again
+// The section stays open under the strip «Нет связи» and works by itself when the server answers again
 function waitForConnection(error: AppError) {
   connectionError = error
   clearTimeout(retryTimer)
@@ -152,6 +154,7 @@ async function verify(updatesProfiles: boolean): Promise<void> {
     const matchedProfileId = list.find((profile) => profile.email === email && !profile.isArchived)?.id
     if (!matchedProfileId) return await endSession()
 
+    if (profileId && profileId !== matchedProfileId) forgetLastRead()
     profileId = matchedProfileId
     localStorage.setItem(PROFILE_STORAGE_KEY, matchedProfileId)
     if (connectionError) reconnections += 1

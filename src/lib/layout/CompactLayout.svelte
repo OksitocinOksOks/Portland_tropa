@@ -4,16 +4,14 @@
   import type { Snippet } from 'svelte'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
   import ConnectionStrip from '../ui/ConnectionStrip.svelte'
-  import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
 
   interface Props {
-    connectionLost: boolean
-    // Lost under an open view: it stays, and this line stands over it
+    // The connection is lost: the view stays, and this line stands over it
     connectionNotice?: string
     children?: Snippet
   }
 
-  let { connectionLost, connectionNotice, children }: Props = $props()
+  let { connectionNotice, children }: Props = $props()
 
   const visible = useVisibleArea()
 </script>
@@ -29,10 +27,9 @@
   {#if connectionNotice}
     <div class="compact-layout-notice"><ConnectionStrip wrap text={connectionNotice} /></div>
   {/if}
-  <div class="compact-layout-content" inert={connectionLost}>
+  <div class="compact-layout-content">
     {@render children?.()}
   </div>
-  {#if connectionLost}<ConnectionLostOverlay />{/if}
 </main>
 
 <style>

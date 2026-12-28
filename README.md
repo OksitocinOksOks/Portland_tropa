@@ -354,7 +354,6 @@ src/
       InnerLayout.svelte раскладка внутренних страниц: статичный фон, шапка и бегущая строка (или своя нижняя плашка раздела)
       InnerHeader.svelte общая шапка внутренних страниц
       CompactLayout.svelte раскладка смартфона игрока
-      ConnectionLostOverlay.svelte панель «Нет связи с сервером»
       SmallWindowNotice.svelte заглушка мастера для окна меньше минимального размера
     ui/
       DialogPanel.svelte панель-диалог поверх сцены

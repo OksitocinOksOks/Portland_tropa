@@ -175,7 +175,9 @@
         </p>
       {:else}
         <p class="rolls-result-value">—</p>
-        <p class="rolls-result-caption">d20 · бросков пока нет</p>
+        <p class="rolls-result-caption">
+          d20 · {offline && !gameTable.rollsLoaded ? 'журнал не загружен' : 'бросков пока нет'}
+        </p>
       {/if}
     </div>
 

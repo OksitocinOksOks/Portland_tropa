@@ -111,13 +111,14 @@ export function initTableMap(currentProfileId: ProfileId) {
       return { target, rows: target ? await listMapTokens(supabase, target.sceneId, target.mapId) : [] }
     },
     (value) => {
-      if (value.target === current) rows = value.rows
+      if (value.target ? isOpen(value.target) : !current) rows = value.rows
     },
     (error) => {
-      // The strip over the table says it already
+      // The strip under the header says it already
       if (auth.connectionError && toAppError(error).kind === 'network') console.error(error)
       else gameTable.reportError(error)
     },
+    () => current && `map-tokens:${current.sceneId}:${current.mapId}`,
   )
   reloader = tokenReloader
   const reload = () => void tokenReloader.reload()

@@ -351,7 +351,9 @@
             ? undefined
             : gameTable.sceneNotesLoadFailed
               ? 'Не удалось загрузить заметки'
-              : 'Загружаю заметки…'}
+              : auth.connectionError
+                ? 'Заметки загрузятся, когда связь вернётся.'
+                : 'Загружаю заметки…'}
           value={notes.value}
           oninput={(event) => notes.input(event.currentTarget.value)}
           onblur={() => void notes.flush()}

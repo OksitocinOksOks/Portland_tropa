@@ -27,6 +27,7 @@
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
   import { SavedNotice } from '../../ui/saved-notice.svelte.ts'
   import { router } from '../../router/router.svelte.ts'
+  import { readFile, recall, startKeeping } from '../../stores/last-read.ts'
   import { supabase } from '../../supabase/client.ts'
   import {
     addSceneEditorSceneNpc,
@@ -550,7 +551,7 @@
     })
   })
 
-  // «Нет связи с сервером» is gone. The first reading is onMount's
+  // The connection is back. The first reading is onMount's
   const reconnectionsAtStart = auth.reconnections
   $effect(() => {
     if (auth.reconnections !== reconnectionsAtStart)
@@ -658,7 +659,7 @@
     const existingRequest = assetPreviewRequests.get(key)
     if (existingRequest) return existingRequest
 
-    const request = downloadSceneEditorAsset(supabase, bucket, path)
+    const request = readFile(bucket, path, () => downloadSceneEditorAsset(supabase, bucket, path))
       .then((file) => {
         // The asset may have been removed or replaced while it was downloading
         if (!isDestroyed && isAssetInData(bucket, path)) setAssetPreview(bucket, path, file)
@@ -977,8 +978,31 @@
   }
 
   // ---------- loading and switching ----------
+  const LAST_READ_KEY = 'scene-editor'
+
+  function showData(loaded: SceneEditorData, preserveForm: boolean) {
+    data = { ...loaded, npcs: sortNpcs(loaded.npcs) }
+    if (!preserveForm && !isDirty && !saving) {
+      if (selectedId) loadEntryFields(loaded, selectedId)
+    }
+    if (placeToRestore) {
+      const place = placeToRestore
+      placeToRestore = null
+      editorPlace.forget()
+      restorePlace(place)
+    }
+  }
+
+  // Without a connection: what the editor had when it was closed
+  function showKept() {
+    const kept = recall<SceneEditorData>(LAST_READ_KEY)
+    if (kept) showData(kept, false)
+  }
+
   async function reloadData({ preserveForm = false }: { preserveForm?: boolean } = {}): Promise<boolean> {
     const currentLoad = ++loadVersion
+    const keep = startKeeping()
+    if (!data) showKept()
     // Refreshes after a save or an action keep the editor on screen without the loading banner
     if (!data) loading = true
     // A background refresh, such as a new scene on the table, must not hide why the last save failed
@@ -992,21 +1016,15 @@
         // A closed editor must not take the waiting scene from the next one
         if (isDestroyed || currentLoad !== loadVersion) return true
       } while (versionBeforeRead !== dataVersion)
-      data = { ...loaded, npcs: sortNpcs(loaded.npcs) }
-      if (!preserveForm && !isDirty && !saving) {
-        if (selectedId) loadEntryFields(loaded, selectedId)
-      }
-      if (placeToRestore) {
-        const place = placeToRestore
-        placeToRestore = null
-        editorPlace.forget()
-        restorePlace(place)
-      }
+      keep(LAST_READ_KEY, loaded)
+      showData(loaded, preserveForm)
       return true
     } catch (error) {
       if (currentLoad !== loadVersion) return false
       console.error(error)
-      errorMessage = getErrorMessage(error)
+      if (!data) showKept()
+      // What is on the screen stays, and the strip under the header says why it is not fresh
+      if (!data || !auth.connectionError) errorMessage = getErrorMessage(error)
       return false
     } finally {
       if (currentLoad === loadVersion) loading = false

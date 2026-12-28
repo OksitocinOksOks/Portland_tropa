@@ -4,7 +4,6 @@
   import { isWindowTooSmall } from '../viewport/viewport.svelte.ts'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
   import ConnectionStrip from '../ui/ConnectionStrip.svelte'
-  import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
   import InnerHeader from './InnerHeader.svelte'
   import SmallWindowNotice from './SmallWindowNotice.svelte'
 
@@ -13,7 +12,6 @@
     profileName,
     isMaster,
     activeRoute,
-    connectionLost,
     connectionNotice,
     isReplaced = false,
     compact,
@@ -24,8 +22,7 @@
     profileName?: string
     isMaster: boolean
     activeRoute: string
-    connectionLost: boolean
-    // Lost under an open section: it stays, and this line stands over it
+    // The connection is lost: the section stays, and this line stands over it
     connectionNotice?: string
     // Another layout is on the screen: only the opened section stays, hidden
     isReplaced?: boolean
@@ -86,12 +83,9 @@
   {#if hasFitted || compact}
     <!-- Takes focus back when the phone closes and what opened it is gone -->
     <div class="inner-layout-content" class:is-covered={isTooSmall} inert={isTooSmall} tabindex="-1">
-      <div class="inner-layout-section" bind:this={section} inert={connectionLost}>
+      <div class="inner-layout-section" bind:this={section}>
         {@render children?.()}
       </div>
-      {#if connectionLost && !isReplaced}
-        <ConnectionLostOverlay />
-      {/if}
     </div>
   {/if}
 

@@ -47,7 +47,8 @@
     <CornerLoader data-testid="materials-loading">{loadingText}</CornerLoader>
   </div>
 {:else}
-  {#if failed}
+  <!-- Without a connection the strip under the header says it -->
+  {#if failed && !auth.connectionError}
     <StatusMessage tone="error" icon="alert" role="status" data-testid="materials-connection">
       Нет связи с сервером, показываем последнее загруженное. Пробую ещё раз…
     </StatusMessage>

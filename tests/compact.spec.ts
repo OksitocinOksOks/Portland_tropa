@@ -126,13 +126,15 @@ test('A larger window opens the table, a smaller one returns the view with the d
   await expect(page.getByTestId('phone-input')).toHaveValue('Недописанное')
 })
 
-test('«Нет связи с сервером» covers the view and fits the screen', async ({ asPlayer: page }) => {
+test('Without a connection from the start the strip fits the screen, and the view stays under it', async ({
+  asPlayer: page,
+}) => {
   await page.setViewportSize(PHONE)
   await page.route(/\/(auth|rest)\/v1\//, (route) => route.abort())
   await page.goto('./#/table')
-  const overlay = page.getByTestId('connection-overlay')
-  await expect(overlay).toBeVisible()
-  const panel = (await overlay.locator('> *').boundingBox())!
+  const strip = page.getByTestId('connection-strip')
+  await expect(strip).toBeVisible()
+  const panel = (await strip.boundingBox())!
   expect(panel.x).toBeGreaterThanOrEqual(0)
   expect(panel.x + panel.width).toBeLessThanOrEqual(PHONE.width)
 })
@@ -146,7 +148,6 @@ test('A connection lost under the open view leaves it, and a roll waits', async 
   await page.context().setOffline(true)
   const strip = page.getByTestId('connection-strip')
   await expect(strip).toBeInViewport({ ratio: 1 })
-  await expect(page.getByTestId('connection-overlay')).toHaveCount(0)
   await view(page).getByTestId('roll-button').click()
   await expect(view(page).locator('[data-roll-id][data-waiting="true"]')).toHaveCount(1)
   await expect(tab(page, 'roll')).toBeInViewport({ ratio: 1 })

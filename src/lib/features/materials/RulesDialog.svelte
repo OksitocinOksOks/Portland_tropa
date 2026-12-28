@@ -10,7 +10,7 @@
 
   let { isMaster, onclose }: { isMaster: boolean; onclose: () => void } = $props()
 
-  const feed = new MaterialsFeed<RuleSection[]>(() => listRuleSections(supabase))
+  const feed = new MaterialsFeed<RuleSection[]>(() => listRuleSections(supabase), 'rules')
   const sections = $derived(feed.data ?? [])
 
   onMount(() => feed.start())

@@ -16,7 +16,8 @@ export class MaterialsFeed<T> {
   // Tables whose own events matter as well
   #tables: string[]
 
-  constructor(read: () => Promise<T>, tables: string[] = []) {
+  // keepAs: see createReloader
+  constructor(read: () => Promise<T>, keepAs: string, tables: string[] = []) {
     this.#tables = tables
     this.#reloader = createReloader(
       read,
@@ -28,6 +29,7 @@ export class MaterialsFeed<T> {
         console.error(error)
         this.failed = true
       },
+      () => keepAs,
     )
   }
 

@@ -59,7 +59,6 @@ test('токен истёк на открытом столе без связи: 
     expect(refreshes).toBeGreaterThan(0)
   }).toPass()
   await expect(page.getByTestId('connection-strip')).toBeVisible(REFRESH_GIVES_UP)
-  await expect(page.getByTestId('connection-overlay')).toHaveCount(0)
   expect(watched).toEqual({ guest: [], rolls: 0 })
 
   await page.unroute(TOKEN_URL)
@@ -83,12 +82,12 @@ test('сайт открыт с истёкшим токеном без связи
     }),
   )
   await page.reload()
-  await expect(page.getByTestId('connection-overlay')).toBeVisible(REFRESH_GIVES_UP)
+  await expect(page.getByTestId('connection-strip')).toBeVisible(REFRESH_GIVES_UP)
   expect(watched).toEqual({ guest: [], rolls: 0 })
   expect(joins).toEqual([])
 
   await page.unroute(TOKEN_URL)
-  await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
+  await expect(page.getByTestId('connection-strip')).toHaveCount(0, RECOVERY)
   await expect.poll(() => watched.rolls, RECOVERY).toBeGreaterThan(0)
   await expect.poll(() => joins.some((join) => join.includes('questroom-game-table')), RECOVERY).toBe(true)
   expect(joins.filter((join) => !join.includes('"access_token":"ey'))).toEqual([])
@@ -107,7 +106,6 @@ test('сервер отклонил продление: экран выбора 
     realtime.insert('rolls', { id: 'no-such-roll' })
     await expect(tile).toBeEnabled({ timeout: 1000 })
   }).toPass()
-  await expect(page.getByTestId('connection-overlay')).toHaveCount(0)
 })
 
 test('сервер закрыл каналы стола: они открываются снова, и новые события доходят', async ({ asPlayer: page }) => {
@@ -145,10 +143,10 @@ for (const { name, hash, add, field } of [
     await page.getByTestId(add).click()
     await page.getByTestId(field).fill('Набранный текст')
     fail()
-    const overlay = page.getByTestId('connection-overlay')
-    await expect(overlay).toBeVisible()
+    const strip = page.getByTestId('connection-strip')
+    await expect(strip).toBeVisible()
     await page.unroute(USER_URL)
-    await expect(overlay).toHaveCount(0, RECOVERY)
+    await expect(strip).toHaveCount(0, RECOVERY)
     // The screens read their data again after that
     await page.waitForLoadState('networkidle')
     await expect(page.getByTestId(field)).toHaveValue('Набранный текст')
@@ -164,10 +162,10 @@ for (const { hash, error, loaded } of [
   }) => {
     await page.route(/\/(auth|rest)\/v1\//, (route) => route.abort())
     await page.goto(`./${hash}`)
-    await expect(page.getByTestId('connection-overlay')).toBeVisible(RECOVERY)
+    await expect(page.getByTestId('connection-strip')).toBeVisible(RECOVERY)
     await expect(page.getByTestId(error)).toHaveAttribute('role', 'alert', RECOVERY)
     await page.unroute(/\/(auth|rest)\/v1\//)
-    await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
+    await expect(page.getByTestId('connection-strip')).toHaveCount(0, RECOVERY)
     await expect(page.getByTestId(error)).toHaveCount(0)
     await expect(page.getByTestId(loaded).first()).toBeEnabled()
   })

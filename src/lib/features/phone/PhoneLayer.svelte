@@ -8,7 +8,7 @@
   import PhoneNotification from './PhoneNotification.svelte'
   import { initPhoneSound, playPhoneSound } from './phone-sound.ts'
 
-  // available: false on the small-window stub and under «Нет связи с сервером»
+  // available: false on the small-window stub
   // children: notifications of other sections, they stand above the phone's
   let { available, children }: { available: boolean; children?: Snippet } = $props()
 

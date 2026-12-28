@@ -61,6 +61,7 @@ import { toAppError } from '../supabase/errors.ts'
 import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { auth } from './auth.svelte.ts'
+import { startKeeping } from './last-read.ts'
 import { createReloader as createStoreReloader, type Reloader } from './reloader.ts'
 import { rollOutbox, type OutboxRoll } from './roll-outbox.svelte.ts'
 
@@ -91,7 +92,6 @@ let sceneData = $state<ActiveSceneData | null>(null)
 let sceneLoaded = $state(false)
 let npcs = $state<TableNpc[]>([])
 let characters = $state<TableCharacter[]>([])
-let charactersLoaded = $state(false)
 let characterNotes = $state<Map<string, string>>(new Map())
 let npcNotes = $state<Map<string, string>>(new Map())
 // Until the notes are read, an empty field would overwrite them with the first keystroke
@@ -185,13 +185,23 @@ let errorMessage = $state('')
 let errorTimer: ReturnType<typeof setTimeout> | undefined
 
 // Table reads show their error on the table as well
-function createReloader<T>(read: () => Promise<T>, apply: (value: T) => void, onError?: () => void): Reloader {
-  return createStoreReloader(read, apply, (error) => {
-    onError?.()
-    // The strip over the table says it already
-    if (auth.connectionError && toAppError(error).kind === 'network') console.error(error)
-    else showError(error, describeReadError(error))
-  })
+function createReloader<T>(
+  read: () => Promise<T>,
+  apply: (value: T) => void,
+  keepAs: string | (() => string | null),
+  onError?: () => void,
+): Reloader {
+  return createStoreReloader(
+    read,
+    apply,
+    (error) => {
+      onError?.()
+      // The strip under the header says it already
+      if (auth.connectionError && toAppError(error).kind === 'network') console.error(error)
+      else showError(error, describeReadError(error))
+    },
+    typeof keepAs === 'string' ? () => `table:${keepAs}` : keepAs,
+  )
 }
 
 const noop: Reloader = { reload: async () => {}, dispose: () => {} }
@@ -431,7 +441,6 @@ function openGameTable(currentProfileId: ProfileId) {
   sceneLoaded = false
   npcs = []
   characters = []
-  charactersLoaded = false
   characterNotes = new Map()
   npcNotes = new Map()
   characterNotesLoaded = false
@@ -469,19 +478,21 @@ function openGameTable(currentProfileId: ProfileId) {
         sceneData = data && withPendingMaps(withPendingNpcs(data))
         sceneLoaded = true
       },
+      () => activeSceneId && `scene:${activeSceneId}`,
     ),
     npcs: isMaster
       ? createReloader(
           () => listTableNpcs(supabase),
           (value) => (npcs = withPendingReveals(value)),
+          'npcs',
         )
       : noop,
     characters: createReloader(
       () => listTableCharacters(supabase),
       (value) => {
         characters = value
-        charactersLoaded = true
       },
+      'characters',
     ),
     characterNotes: createReloader(
       () => listCharacterNotes(supabase),
@@ -489,6 +500,7 @@ function openGameTable(currentProfileId: ProfileId) {
         characterNotes = value
         characterNotesLoaded = true
       },
+      'characterNotes',
     ),
     npcNotes: isMaster
       ? createReloader(
@@ -497,6 +509,7 @@ function openGameTable(currentProfileId: ProfileId) {
             npcNotes = value
             npcNotesLoaded = true
           },
+          'npcNotes',
         )
       : noop,
     sceneNotes: isMaster
@@ -509,6 +522,7 @@ function openGameTable(currentProfileId: ProfileId) {
             sceneNotes = value
             sceneNotesLoadFailed = false
           },
+          () => activeSceneId && `scene-notes:${activeSceneId}`,
           () => (sceneNotesLoadFailed = true),
         )
       : noop,
@@ -529,17 +543,20 @@ function openGameTable(currentProfileId: ProfileId) {
             if (statChangesLoaded) fresh.forEach(highlightStat)
             statChangesLoaded = true
           },
+          'statChanges',
         ),
-    rolls: createReloader(() => listRecentRolls(supabase), applyRolls),
+    rolls: createReloader(() => listRecentRolls(supabase), applyRolls, 'rolls'),
     hiddenRolls: isMaster
       ? createReloader(
           () => listHiddenRolls(supabase),
           (value) => (hiddenRolls = value),
+          'hiddenRolls',
         )
       : noop,
     rollRequests: createReloader(
       () => listRollRequests(supabase),
       (value) => (rollRequests = value),
+      'rollRequests',
     ),
     readyScenes: isMaster
       ? createReloader(
@@ -548,6 +565,7 @@ function openGameTable(currentProfileId: ProfileId) {
             readyScenes = value
             readyScenesLoaded = true
           },
+          'readyScenes',
         )
       : noop,
   }
@@ -599,9 +617,6 @@ function openGameTable(currentProfileId: ProfileId) {
     clearTimeout(errorTimer)
     clearStatHighlights()
     closeChannel()
-    // The next table starts anew
-    rollsLoaded = false
-    charactersLoaded = false
   }
 }
 
@@ -620,10 +635,6 @@ export function syncActiveScene(sceneId: string | null) {
 }
 
 export const gameTable = {
-  // The panes of the table have something to show; the scene in the centre is TableScreen's
-  get panesLoaded() {
-    return rollsLoaded && charactersLoaded
-  },
   get activeScene() {
     return sceneData
   },
@@ -782,16 +793,19 @@ export const gameTable = {
   async saveCharacterNotes(id: string, content: string) {
     await saveCharacterNotes(supabase, id, content)
     characterNotes = new Map(characterNotes).set(id, content)
+    startKeeping()('table:characterNotes', characterNotes)
   },
 
   async saveNpcNotes(id: string, content: string) {
     await saveNpcNotes(supabase, id, content)
     npcNotes = new Map(npcNotes).set(id, content)
+    startKeeping()('table:npcNotes', npcNotes)
   },
 
   async saveSceneNotes(sceneId: string, content: string) {
     await saveSceneNotes(supabase, sceneId, content)
     if (sceneNotes?.sceneId === sceneId) sceneNotes = { sceneId, content }
+    startKeeping()(`scene-notes:${sceneId}`, { sceneId, content })
   },
 
   // What the server has now: a note that has waited must not wipe out what another device has written meanwhile

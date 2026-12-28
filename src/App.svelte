@@ -6,8 +6,8 @@
   import { initPhone, phone } from './lib/stores/phone.svelte.ts'
   import { initPresence } from './lib/stores/presence.svelte.ts'
   import { profiles } from './lib/stores/profiles.svelte.ts'
-  import { rollOutbox } from './lib/stores/roll-outbox.svelte.ts'
   import { tableState } from './lib/stores/table-state.svelte.ts'
+  import { rollOutbox } from './lib/stores/roll-outbox.svelte.ts'
   import { initRouter, router } from './lib/router/router.svelte.ts'
   import { isWindowTooSmall } from './lib/viewport/viewport.svelte.ts'
   import AboutScreen from './lib/features/about/AboutScreen.svelte'
@@ -117,34 +117,16 @@
     untrack(compactNav.reset)
   })
 
-  // A lost connection leaves open what has been loaded: a strip says about it. Where there is nothing to show yet, the
-  // panel «Нет связи с сервером» covers the section
-  const isTableView = $derived(router.route === 'table' && compactProfileId !== 'master')
-  const isTableReady = $derived(
-    gameTable.panesLoaded &&
-      (compactPlayerId !== null ||
-        (tableState.loaded && (gameTable.activeScene?.scene.id ?? null) === tableState.activeSceneId)),
-  )
-  // The other sections load while there is a connection
-  const isSectionReady = $derived(isTableView ? isTableReady : auth.isConnected)
-  // Only the table has another view in a small window
-  const sectionKey = $derived(
-    `${router.route} ${router.route === 'table' && compactProfileId !== null} ${auth.profileId}`,
-  )
-  let openedKey = $state<string | null>(null)
-  // Before the page changes: a section that has just been replaced must not vouch for the next one
-  $effect.pre(() => {
-    if (isSectionReady) openedKey = sectionKey
-    // Left: when it is opened again, it has nothing to show until it loads
-    else if (openedKey !== sectionKey) openedKey = null
-  })
+  // A lost connection leaves the section open with everything that has been read: a strip says what works
   const isConnectionLost = $derived(auth.connectionError !== null)
-  const connectionPanel = $derived(isConnectionLost && openedKey !== sectionKey)
   const connectionNotice = $derived.by(() => {
-    if (!isConnectionLost || connectionPanel) return undefined
-    if (!isTableView || (compactPlayerId && compactNav.tab !== 'roll'))
-      return 'Читать можно, а сохранить и отправить получится, когда связь вернётся.'
-    if (compactPlayerId) return 'Кубик работает, бросок отправится сам. Остальное заработает, когда связь вернётся.'
+    if (!isConnectionLost) return undefined
+    const isTable = router.route === 'table' && compactProfileId !== 'master'
+    if (!isTable || (compactPlayerId && compactNav.tab !== 'roll'))
+      return 'Что загрузилось, можно читать. Сохранить и отправить получится, когда связь вернётся.'
+    // Nothing of the table has been read since the page was opened
+    if (compactPlayerId || !tableState.loaded)
+      return 'Кубик работает, бросок отправится сам. Остальное заработает, когда связь вернётся.'
     return 'Кубик и заметки работают и отправятся сами. Сцена, карта и телефон включатся вместе со связью.'
   })
 
@@ -166,7 +148,7 @@
     if (auth.reconnections) untrack(() => gameTable.refresh())
   })
 
-  const phoneAvailable = $derived(!isWindowTooSmall() && !connectionPanel)
+  const phoneAvailable = $derived(!isWindowTooSmall())
   $effect(() => {
     void router.route
     void phoneAvailable
@@ -208,7 +190,7 @@
   <LoginScreen />
 {:else}
   {#if compactProfileId && !compactSection}
-    <CompactLayout connectionLost={connectionPanel} {connectionNotice}>
+    <CompactLayout {connectionNotice}>
       {#key compactProfileId}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
@@ -226,7 +208,6 @@
     profileName={auth.profileId ? profiles.nameOf(auth.profileId) || undefined : undefined}
     isMaster={auth.profileId === 'master'}
     activeRoute={router.route}
-    connectionLost={connectionPanel}
     {connectionNotice}
     onlogout={logout}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
