@@ -21,6 +21,7 @@
   import { readHistorySnapshot } from './history-snapshot.ts'
   import { ScenePhotoCopy } from './scene-photo-copy.svelte.ts'
   import NoticeBox from '../../ui/NoticeBox.svelte'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import DialogPanel from '../../ui/DialogPanel.svelte'
   import PrimaryButton from '../../ui/PrimaryButton.svelte'
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
@@ -131,6 +132,7 @@
   // Differs from every map and from «no map»
   const MAP_NOT_OPENED = 'not-opened'
   let loading = $state(true)
+  let retrying = $state(false)
   let saving = $state(false)
   let saveError = $state(false)
   // Players read the title and the line of the scene on the table: what is being typed there waits until the master
@@ -552,7 +554,12 @@
   const reconnectionsAtStart = auth.reconnections
   $effect(() => {
     if (auth.reconnections !== reconnectionsAtStart)
-      untrack(() => void reloadData({ preserveForm: isDirty || formOpen }))
+      untrack(() => {
+        // What could not be saved goes first. A new scene or NPC still waits for its button
+        if (saveError) errorMessage = ''
+        if (saveError && isDirty && canAutosave()) void saveReadyChanges()
+        void reloadData({ preserveForm: isDirty || formOpen })
+      })
   })
 
   // The router's guard: true to leave now, false when proceed runs later or never.
@@ -711,7 +718,7 @@
   function getErrorMessage(error: unknown) {
     if (error instanceof AppError) {
       if (error.kind === 'forbidden') return 'Нет прав для работы с редактором.'
-      if (error.kind === 'network') return 'Не удалось связаться с базой данных. Проверь подключение и повтори попытку.'
+      if (error.kind === 'network') return 'Не удалось связаться с сервером.'
       if (error.kind === 'rate-limit') return 'Слишком много запросов. Подожди немного и повтори попытку.'
       if (error.kind === 'not-found' || error.kind === 'server') return error.message
     }
@@ -1003,6 +1010,17 @@
       return false
     } finally {
       if (currentLoad === loadVersion) loading = false
+    }
+  }
+
+  // One press, one attempt. Without a connection there is no button: the data are read again when it is back
+  async function retryLoading() {
+    if (retrying) return
+    retrying = true
+    try {
+      await reloadData({ preserveForm: isDirty || formOpen })
+    } finally {
+      retrying = false
     }
   }
 
@@ -1860,12 +1878,15 @@
   {#if loading || errorMessage}
     <div class="scene-editor-feedback" data-testid="scene-editor-feedback" role={errorMessage ? 'alert' : 'status'}>
       <span>{errorMessage || 'Загружаем данные…'}</span>
-      {#if errorMessage}
+      {#if errorMessage && auth.connectionError}
+        <ConnectionWait />
+      {:else if errorMessage}
         <SecondaryButton
           data-testid="scene-editor-retry-button"
-          onclick={() => reloadData({ preserveForm: isDirty || formOpen })}
+          disabled={retrying}
+          onclick={() => void retryLoading()}
         >
-          Повторить
+          {retrying ? 'Загружаем…' : 'Повторить'}
         </SecondaryButton>
       {/if}
     </div>

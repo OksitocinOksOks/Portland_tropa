@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { reportConnectionDoubt } from './connection.ts'
+import { isConnectionKnownLost, reportConnectionDoubt } from './connection.ts'
 import type { Database } from './database.types.ts'
 import { toAppError } from './errors.ts'
 
@@ -77,7 +77,11 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
           return response
         } catch (error) {
           // Aborted by the caller: says nothing about the connection
-          if (!init.signal?.aborted) reportConnectionDoubt()
+          if (init.signal?.aborted) throw error
+          reportConnectionDoubt()
+          // postgrest-js repeats a failed read three times by itself. While the connection is known to be lost that
+          // only multiplies the requests: with this name it does not
+          if (isConnectionKnownLost()) throw new DOMException(String(error), 'AbortError')
           throw error
         }
       },

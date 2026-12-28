@@ -1,6 +1,6 @@
 // The open table without a connection (docs/game-table.md, «Стол без связи»; docs/rolls.md, «Бросок без связи»)
 import type { BrowserContext, Page } from '@playwright/test'
-import { test, expect } from './fixtures.ts'
+import { clientFor, test, expect } from './fixtures.ts'
 import { mockRealtime } from './realtime-mock.ts'
 import { PLAYER_ID } from './test-profiles.ts'
 
@@ -189,4 +189,51 @@ test('мастер без связи не управляет столом', asyn
   await page.context().setOffline(false)
   await expect(strip(page)).toHaveCount(0, RECOVERY)
   await expect(page.getByTestId('hidden-roll-button')).toBeEnabled()
+})
+
+test('редактор сцен без связи ждёт сеть без кнопки и лишних запросов и дописывает правку сам', async ({
+  asMaster: page,
+}) => {
+  test.setTimeout(75_000)
+  await mockRealtime(page)
+  const client = await (async () => {
+    await page.goto('./#/scene-editor')
+    return clientFor(page)
+  })()
+  const { data: location } = await client.from('locations').insert({ title: 'Локация 1' }).select('id').single()
+  const { data: scene } = await client
+    .from('scenes')
+    .insert({ location_id: location!.id, title: 'Сцена 1' })
+    .select('id')
+    .single()
+  try {
+    await page.reload()
+    await page.locator(`[data-testid="scene-editor-list-item"][data-entry-id="${scene!.id}"]`).click()
+    const field = page.getByTestId('scene-editor-title-input')
+    await expect(field).toHaveValue('Сцена 1')
+    await page.context().setOffline(true)
+    await expect(strip(page)).toBeVisible()
+    await field.fill('Сцена 2')
+    const feedback = page.getByTestId('scene-editor-feedback')
+    await expect(feedback.getByTestId('connection-wait')).toBeVisible()
+    await expect(page.getByTestId('scene-editor-retry-button')).toHaveCount(0)
+
+    // Reads that were on their way are over: only the check of the connection is left, one request in 5 s
+    await page.waitForTimeout(3000)
+    const requests: string[] = []
+    page.on('request', (request) => requests.push(request.url()))
+    await page.waitForTimeout(11_000)
+    expect(requests.length).toBeGreaterThan(0)
+    expect(requests.length).toBeLessThanOrEqual(3)
+
+    await page.context().setOffline(false)
+    await expect(strip(page)).toHaveCount(0, RECOVERY)
+    await expect(feedback).toHaveCount(0, RECOVERY)
+    await expect
+      .poll(async () => (await client.from('scenes').select('title').eq('id', scene!.id).single()).data?.title)
+      .toBe('Сцена 2')
+  } finally {
+    await client.rpc('delete_scene', { p_scene_id: scene!.id })
+    await client.from('locations').delete().eq('id', location!.id)
+  }
 })

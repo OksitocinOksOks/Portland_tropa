@@ -69,7 +69,7 @@ export function initAuth() {
   const { data } = supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') handleSignedOut()
   })
-  const stopListening = onConnectionDoubt(checkConnection)
+  const stopListening = onConnectionDoubt(checkConnection, () => connectionError !== null)
   const loseConnection = () => checkConnection(new AppError('network', 'The browser is offline'))
   const tryConnection = () => {
     if (connectionError) void verifySession()
@@ -125,8 +125,15 @@ async function verify(updatesProfiles: boolean): Promise<void> {
   forgetRefreshFailure()
   verifying += 1
   try {
+    const user = supabase.auth.getUser()
+    // While the connection is lost, one attempt is one request: the list is read only after an answer
+    if (connectionError) {
+      const { error } = await user
+      if (version !== verificationVersion) return
+      if (error && !isSessionOver(error)) throw error
+    }
     const [userResult, listResult] = await Promise.all([
-      supabase.auth.getUser(),
+      user,
       listProfiles(supabase).then(
         (list) => ({ list, error: null }),
         (error: unknown) => ({ list: null, error }),

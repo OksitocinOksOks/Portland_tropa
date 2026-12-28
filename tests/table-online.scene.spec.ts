@@ -329,6 +329,28 @@ test('NPC, которого открыли и сразу скрыли, оста�
   await expect(item).toHaveAttribute('data-revealed', 'false')
 })
 
+test('плашка «Нет связи» стоит в строке сцены и ничего не сдвигает', async ({ asMaster, asPlayer }) => {
+  await startScene(asMaster, asPlayer)
+  for (const page of [asMaster, asPlayer]) {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const places = async () => [
+      await page.getByTestId('character-card').boundingBox(),
+      await page.locator('.table-stage').boundingBox(),
+      await page.getByTestId('rules-button').boundingBox(),
+    ]
+    const before = await places()
+    await page.context().setOffline(true)
+    const strip = page.getByTestId('connection-strip')
+    await expect(strip).toBeVisible()
+    expect(await places()).toEqual(before)
+    const notice = (await strip.boundingBox())!
+    expect(notice.x + notice.width).toBeLessThanOrEqual(before[2]!.x)
+    expect(notice.y + notice.height).toBeLessThanOrEqual(before[1]!.y)
+    await page.context().setOffline(false)
+    await expect(strip).toHaveCount(0, { timeout: 20_000 })
+  }
+})
+
 test('клик, до которого не дошла очередь из-за обрыва связи, не остаётся на экране', async ({ asMaster, asPlayer }) => {
   const { master, npcId } = await startScene(asMaster, asPlayer)
   const { held } = await holdWrites(asMaster, '**/rest/v1/npcs*')

@@ -111,15 +111,14 @@ test('сохранённая сессия открывает адресован�
     .toBe('false')
 })
 
-test('сохранённая сессия остаётся открытой без связи; повтор проверяет сессию', async ({ asPlayer }) => {
+test('сохранённая сессия остаётся открытой без связи и продолжает сама', async ({ asPlayer }) => {
   await asPlayer.route(blockSupabase, (route) => route.abort())
   await asPlayer.goto('./#/table')
   await expect(table(asPlayer)).toBeVisible()
   await expect(asPlayer.getByTestId('connection-overlay')).toContainText('Нет связи с сервером')
 
   await asPlayer.unroute(blockSupabase)
-  await asPlayer.getByRole('button', { name: 'Повторить' }).click()
-  await expect(asPlayer.getByRole('heading', { name: 'Нет связи с сервером' })).toBeHidden()
+  await expect(asPlayer.getByTestId('connection-overlay')).toHaveCount(0, { timeout: 20_000 })
 })
 
 // No reload or retry here: refreshing would rotate the refresh token that other tests share via .auth/player.json

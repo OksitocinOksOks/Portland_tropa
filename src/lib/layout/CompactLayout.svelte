@@ -3,18 +3,17 @@
   // Rules: docs/smartphone.md
   import type { Snippet } from 'svelte'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
-  import ConnectionStrip from './ConnectionStrip.svelte'
+  import ConnectionStrip from '../ui/ConnectionStrip.svelte'
   import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
 
   interface Props {
     connectionLost: boolean
     // Lost under an open view: it stays, and this line stands over it
     connectionNotice?: string
-    onretry: () => Promise<void>
     children?: Snippet
   }
 
-  let { connectionLost, connectionNotice, onretry, children }: Props = $props()
+  let { connectionLost, connectionNotice, children }: Props = $props()
 
   const visible = useVisibleArea()
 </script>
@@ -33,7 +32,7 @@
   <div class="compact-layout-content" inert={connectionLost}>
     {@render children?.()}
   </div>
-  {#if connectionLost}<ConnectionLostOverlay {onretry} />{/if}
+  {#if connectionLost}<ConnectionLostOverlay />{/if}
 </main>
 
 <style>

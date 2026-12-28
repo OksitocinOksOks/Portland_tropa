@@ -18,6 +18,7 @@
   import { initTableMap, syncTableMap, tableMap } from '../../stores/table-map.svelte.ts'
   import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
+  import ConnectionStrip from '../../ui/ConnectionStrip.svelte'
   import ConfirmButton from '../../ui/ConfirmButton.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
@@ -52,6 +53,9 @@
   // Same limits as in the scene editor (docs/decisions.md, 2026-12-15)
   const PHOTO_IMAGE_LIMIT = { maxBytes: 51_200, maxDimension: 1920 }
   const END_CONFIRM_MS = 4000
+
+  // «Нет связи» while the table stays open
+  let { connectionNotice }: { connectionNotice?: string } = $props()
 
   const profileId = $derived(auth.profileId)
   const isMaster = $derived(profileId === 'master')
@@ -365,6 +369,9 @@
           <BlockTitle>{isMaster ? 'Сцена не запущена' : 'Ждём мастера'}</BlockTitle>
         {/if}
       </div>
+      {#if connectionNotice}
+        <div class="table-scene-notice"><ConnectionStrip inline text={connectionNotice} /></div>
+      {/if}
       <div class="table-scene-actions">
         {#if isMaster && sceneActive}
           <SecondaryButton
@@ -377,6 +384,9 @@
             <Icon name="sliders" />
             Панель мастера
           </SecondaryButton>
+        {/if}
+        <!-- Ending a scene needs the connection: the notice takes the place of the button -->
+        {#if isMaster && sceneActive && !connectionNotice}
           <SecondaryButton
             tone={endConfirm ? 'confirm' : 'danger'}
             disabled={ending || offline}
@@ -604,6 +614,13 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  /* The text may be higher than the row: it takes the space around it and moves nothing */
+  .table-scene-notice {
+    min-width: 0;
+    flex: 2.5;
+    margin: -8px 0;
   }
 
   .table-scene-actions {

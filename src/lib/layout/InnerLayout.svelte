@@ -3,14 +3,13 @@
   import NewsTicker from '../ui/NewsTicker.svelte'
   import { isWindowTooSmall } from '../viewport/viewport.svelte.ts'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
-  import ConnectionStrip from './ConnectionStrip.svelte'
+  import ConnectionStrip from '../ui/ConnectionStrip.svelte'
   import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
   import InnerHeader from './InnerHeader.svelte'
   import SmallWindowNotice from './SmallWindowNotice.svelte'
 
   let {
     onlogout,
-    onretry,
     profileName,
     isMaster,
     activeRoute,
@@ -22,7 +21,6 @@
     children,
   }: {
     onlogout: () => void
-    onretry: () => Promise<void>
     profileName?: string
     isMaster: boolean
     activeRoute: string
@@ -93,7 +91,7 @@
         {@render children?.()}
       </div>
       {#if connectionLost && !isReplaced}
-        <ConnectionLostOverlay {onretry} />
+        <ConnectionLostOverlay />
       {/if}
     </div>
   {/if}

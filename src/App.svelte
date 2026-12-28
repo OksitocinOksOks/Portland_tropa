@@ -142,13 +142,13 @@
   const connectionPanel = $derived(isConnectionLost && openedKey !== sectionKey)
   const connectionNotice = $derived.by(() => {
     if (!isConnectionLost || connectionPanel) return undefined
-    // A message of the phone over the table does not go by itself
-    if (!isTableView || phone.isOpen || (compactPlayerId && compactNav.tab !== 'roll'))
-      return 'Нет связи. Не обновляй страницу: несохранённое пропадёт.'
-    return auth.profileId === 'master'
-      ? 'Нет связи. Не обновляй страницу: броски и заметки отправятся сами, остальное вернётся вместе со связью.'
-      : 'Нет связи. Не обновляй страницу, всё отправится само.'
+    if (!isTableView || (compactPlayerId && compactNav.tab !== 'roll'))
+      return 'Читать можно, а сохранить и отправить получится, когда связь вернётся.'
+    if (compactPlayerId) return 'Кубик работает, бросок отправится сам. Остальное заработает, когда связь вернётся.'
+    return 'Кубик и заметки работают и отправятся сами. Сцена, карта и телефон включатся вместе со связью.'
   })
+  // The table shows it in the row of the scene, so that nothing on it moves
+  const isNoticeOnTable = $derived(router.route === 'table' && compactProfileId === null)
 
   // Rolls wait for the connection in the browser, whatever section is open
   $effect(() => {
@@ -210,7 +210,7 @@
   <LoginScreen />
 {:else}
   {#if compactProfileId && !compactSection}
-    <CompactLayout connectionLost={connectionPanel} {connectionNotice} onretry={auth.verifySession}>
+    <CompactLayout connectionLost={connectionPanel} {connectionNotice}>
       {#key compactProfileId}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
@@ -229,14 +229,13 @@
     isMaster={auth.profileId === 'master'}
     activeRoute={router.route}
     connectionLost={connectionPanel}
-    {connectionNotice}
+    connectionNotice={isNoticeOnTable ? undefined : connectionNotice}
     onlogout={logout}
-    onretry={auth.verifySession}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
     {#key router.route}
       {#if router.route === 'table'}
-        <TableScreen />
+        <TableScreen connectionNotice={isNoticeOnTable ? connectionNotice : undefined} />
       {:else if router.route === 'materials' && auth.profileId}
         {#key auth.profileId}
           <MaterialsScreen profileId={auth.profileId} />

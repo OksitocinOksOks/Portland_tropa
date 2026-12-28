@@ -355,7 +355,6 @@ src/
       InnerHeader.svelte общая шапка внутренних страниц
       CompactLayout.svelte раскладка смартфона игрока
       ConnectionLostOverlay.svelte панель «Нет связи с сервером»
-      ConnectionStrip.svelte полоска «Нет связи» над открытым разделом
       SmallWindowNotice.svelte заглушка мастера для окна меньше минимального размера
     ui/
       DialogPanel.svelte панель-диалог поверх сцены
