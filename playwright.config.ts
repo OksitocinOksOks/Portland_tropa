@@ -7,7 +7,7 @@ import { SITE_PATH } from './src/game/game.ts'
 const TEST_ENV = '.env.test.local'
 if (!process.env.TEST_LOCAL && (!process.env.CI || existsSync(TEST_ENV))) process.loadEnvFile(TEST_ENV)
 
-// Own port with strictPort: never reuse a `npm run dev` that talks to the real project.
+// Own port with strictPort: never reuse a `npm run dev` that is already open.
 // --bypass-lock: Vite refuses a second dev server for the project otherwise
 const URL = `http://localhost:5174${SITE_PATH}`
 

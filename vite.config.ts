@@ -7,9 +7,13 @@ const gameTitle = GAME.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 
 // A local site has the same rights as the published one, so it must not reach the real game by accident.
 // Only the deploy on GitHub builds the site with the production database
+const productionHost = /^https:\/\/([a-z0-9.-]+)\/?$/.exec(PRODUCTION_SUPABASE_URL)?.[1]
+
 function checkDatabase({ env }: ResolvedConfig) {
+  if (!productionHost)
+    throw new Error('PRODUCTION_SUPABASE_URL в src/game/game.ts должен быть вида https://<проект>.supabase.co')
   const url: string = env.VITE_SUPABASE_URL ?? ''
-  if (url.toLowerCase().includes(new URL(PRODUCTION_SUPABASE_URL).hostname) && !process.env.GITHUB_ACTIONS)
+  if (url.toLowerCase().includes(productionHost) && process.env.GITHUB_ACTIONS !== 'true')
     throw new Error(
       'Это адрес рабочей базы: локально сайт с ней не запускается и не собирается. ' +
         'Нужны ключи questroom-test в .env.test.local или npm run dev:local (README, «Запуск локально»).',

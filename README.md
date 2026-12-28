@@ -209,7 +209,7 @@ npx supabase@3.7.0 functions deploy manage-players --use-api --project-ref <Proj
    npm install
    ```
 
-2. Создать в корне файл `.env.test.local` с ключами `questroom-test`. Файл в `.gitignore`, в репозиторий не попадает. Все переменные с описанием — в [.env.example](.env.example). Если остался прежний `.env` с ключами `questroom-prod`, удали его.
+2. Создать в корне файл `.env.test.local` с ключами `questroom-test`. Файл в `.gitignore`, в репозиторий не попадает. Все переменные с описанием — в [.env.example](.env.example). Если остались прежний `.env` с ключами `questroom-prod` и папка `dist/`, удали их.
 
    ```sh
    VITE_SUPABASE_URL=https://<project>.supabase.co
