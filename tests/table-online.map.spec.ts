@@ -313,7 +313,8 @@ test('панель мастера, закрытая нажатием вовне,
     route.request().method() === 'POST' ? route.abort() : route.continue(),
   )
   await notes.fill('Заметка 1')
-  await expect(asMaster.getByTestId('table-error')).toBeVisible()
+  // Kept in the browser and sent later: a mark, not an error
+  await expect(asMaster.getByTestId('master-panel').getByTestId('saved-mark')).toHaveAttribute('data-waiting', 'true')
   await pressOutside()
   await asMaster.unroute('**/scene_master_notes*')
   await asMaster.getByTestId('master-panel-toggle').click()
@@ -357,7 +358,8 @@ test('незаписанная заметка завершённой сцены 
     route.request().method() === 'POST' ? route.abort() : route.continue(),
   )
   await notes.fill('Заметка 1')
-  await expect(asMaster.getByTestId('table-error')).toBeVisible()
+  // Kept in the browser and sent later: a mark, not an error
+  await expect(asMaster.getByTestId('master-panel').getByTestId('saved-mark')).toHaveAttribute('data-waiting', 'true')
   // From another device, while the note still waits
   await run(master.rpc('complete_active_scene'))
   await expect(asMaster.getByTestId('table-screen')).toHaveAttribute('data-scene-state', 'waiting')

@@ -84,6 +84,7 @@ export class NoteDraft {
     if (key !== this.#key) {
       void this.flush()
       this.#key = key
+      this.delayed = false
       this.saved.hide()
     }
     this.#serverValue = serverValue
