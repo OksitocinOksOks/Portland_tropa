@@ -141,13 +141,37 @@ for (const { name, onServer, expected } of [
     await page.getByTestId('header-characters-link').click()
     await expect(page.getByTestId('connection-overlay')).toBeVisible()
     await page.getByTestId('header-table-link').click()
+    // The panel of the previous section is gone: the new table has read nothing and must not show made-up values
+    await expect(page.getByTestId('table-screen')).toBeVisible()
     await expect(page.getByTestId('connection-overlay')).toBeVisible()
+    await expect(strip(page)).toHaveCount(0)
 
     await page.context().setOffline(false)
     await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
     await expect.poll(() => content, RECOVERY).toBe(expected)
     await expect(field).toHaveValue(expected)
     expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('.note.')))).toEqual([])
+  })
+}
+
+// Neither answer comes from Auth itself: they say nothing about the session
+for (const status of [429, 403]) {
+  test(`сбой броска и ответ ${status} на проверку сессии не выкидывают со стола`, async ({ asPlayer: page }) => {
+    await mockRealtime(page)
+    await mockRolls(page)
+    await openTable(page)
+    await page.route('**/rest/v1/rpc/record_roll', (route) => route.fulfill({ status: 503, body: '' }))
+    await page.route('**/auth/v1/user', (route) => route.fulfill({ status, json: { message: 'Blocked' } }))
+    const checked = page.waitForResponse('**/auth/v1/user')
+    await page.getByTestId('roll-button').click()
+    await checked
+    await expect(waitingRolls(page)).toHaveCount(1, RECOVERY)
+    await expect(page.getByTestId('table-screen')).toBeVisible()
+
+    await page.unroute('**/auth/v1/user')
+    await page.unroute('**/rest/v1/rpc/record_roll')
+    await mockRolls(page)
+    await expect(waitingRolls(page)).toHaveCount(0, RECOVERY)
   })
 }
 

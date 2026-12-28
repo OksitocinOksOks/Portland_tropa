@@ -329,6 +329,27 @@ test('NPC, которого открыли и сразу скрыли, оста�
   await expect(item).toHaveAttribute('data-revealed', 'false')
 })
 
+test('клик, до которого не дошла очередь из-за обрыва связи, не остаётся на экране', async ({ asMaster, asPlayer }) => {
+  const { master, npcId } = await startScene(asMaster, asPlayer)
+  const { held } = await holdWrites(asMaster, '**/rest/v1/npcs*')
+  const item = asMaster.locator(`[data-testid="npc-strip-item"][data-npc-id="${npcId}"]`)
+  const reveal = item.getByTestId('npc-strip-reveal')
+  for (const revealed of ['true', 'false', 'true']) {
+    await reveal.click()
+    await expect(item).toHaveAttribute('data-revealed', revealed)
+  }
+
+  await asMaster.context().setOffline(true)
+  await expect(asMaster.getByTestId('connection-strip')).toBeVisible()
+  await held[0].route.abort()
+  // The waiting click gets its turn while there is still no connection
+  await expect(asMaster.getByTestId('table-error')).toContainText('Это можно будет сделать', { timeout: 20_000 })
+  await asMaster.context().setOffline(false)
+  await expect(asMaster.getByTestId('connection-strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(item).toHaveAttribute('data-revealed', 'false')
+  expect(await must(master.from('npcs').select('revealed').eq('id', npcId).single())).toEqual({ revealed: false })
+})
+
 test('«Показать всем» открывает фото у игрока, даже скрытое, а «Убрать у всех» закрывает', async ({
   asMaster,
   asPlayer,

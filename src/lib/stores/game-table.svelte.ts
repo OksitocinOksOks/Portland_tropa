@@ -360,9 +360,20 @@ function showError(error: unknown, message = describeError(error)) {
 
 // Runs a write, shows its error and re-reads the affected data either way: success brings the server's
 // version, failure rolls an optimistic change back.
-async function write(action: () => Promise<void>, ...affected: Reloader[]): Promise<boolean> {
+function write(action: () => Promise<void>, ...affected: Reloader[]): Promise<boolean> {
+  return writeAndSettle(action, () => {}, ...affected)
+}
+
+// settle drops the value shown while the write was on its way, also when the write is refused without a connection.
+// Before the re-read, so that it shows the server's version
+async function writeAndSettle(
+  action: () => Promise<void>,
+  settle: () => void,
+  ...affected: Reloader[]
+): Promise<boolean> {
   if (auth.connectionError) {
     showError(auth.connectionError, OFFLINE_ACTION)
+    settle()
     for (const reloader of affected) void reloader.reload()
     return false
   }
@@ -373,6 +384,7 @@ async function write(action: () => Promise<void>, ...affected: Reloader[]): Prom
     showError(error)
     ok = false
   }
+  settle()
   await Promise.all(affected.map((reloader) => reloader.reload()))
   return ok
 }
@@ -384,7 +396,7 @@ async function queueMapChange(change: () => Promise<boolean>) {
   if (mapQueue === queued) mapQueue = undefined
 }
 
-// Before the re-read, so that it shows the server's version; a newer click keeps its own value
+// A newer click keeps its own value
 function settleMapAccess(mapId: string, access: { isOpen: boolean }) {
   if (pendingMapAccess.get(mapId) === access) pendingMapAccess.delete(mapId)
 }
@@ -834,17 +846,17 @@ export const gameTable = {
         settle()
         return true
       }
-      return write(async () => {
-        try {
+      return writeAndSettle(
+        async () => {
           await selectSceneMap(supabase, sceneId, mapId)
           // Asked even for a map that looks open: that may be only a click the server has not seen.
           // Hidden again meanwhile, or no longer the chosen one, it does not open even for a moment.
           if (pendingMap === change && pendingMapAccess.get(mapId)?.isOpen !== false)
             await setLocationMapOpen(supabase, mapId, true)
-        } finally {
-          settle()
-        }
-      }, reloaders.scene)
+        },
+        settle,
+        reloaders.scene,
+      )
     })
   },
 
@@ -855,15 +867,15 @@ export const gameTable = {
     pendingMapAccess.set(mapId, access)
     sceneData = withPendingMaps(sceneData)
     await queueMapChange(() =>
-      write(async () => {
-        try {
+      writeAndSettle(
+        async () => {
           // «Hide» always goes to the server, «open» only while nothing newer hides the map
           if (!isOpen || pendingMapAccess.get(mapId)?.isOpen !== false)
             await setLocationMapOpen(supabase, mapId, isOpen)
-        } finally {
-          settleMapAccess(mapId, access)
-        }
-      }, reloaders.scene),
+        },
+        () => settleMapAccess(mapId, access),
+        reloaders.scene,
+      ),
     )
   },
 
@@ -888,19 +900,21 @@ export const gameTable = {
     const queued = (npcQueues.get(key) ?? Promise.resolve(true)).then(async () => {
       // A newer click is already waiting: only the latest choice needs to reach the server
       if (pendingNpcs.get(key) !== change) return true
-      return write(async () => {
-        try {
+      return writeAndSettle(
+        async () => {
           if (!onTable) await removeSceneNpc(supabase, sceneId, npcId)
           else {
             // Hiding also adds the NPC, in one transaction: players never see it in between
             await setSceneNpcAmbush(supabase, sceneId, npcId, ambush)
             if (!ambush) await addSceneNpc(supabase, sceneId, npcId)
           }
-        } finally {
-          // Before the re-read, so that it shows the server's version; a newer click keeps its own value
+        },
+        // A newer click keeps its own value
+        () => {
           if (pendingNpcs.get(key) === change) pendingNpcs.delete(key)
-        }
-      }, reloaders.scene)
+        },
+        reloaders.scene,
+      )
     })
     npcQueues.set(key, queued)
     const saved = await queued
@@ -933,14 +947,14 @@ export const gameTable = {
     const queued = (revealQueues.get(npcId) ?? Promise.resolve()).then(async () => {
       // A newer click is already waiting: only the latest choice needs to reach the server
       if (pendingReveals.get(npcId) !== change) return
-      await write(async () => {
-        try {
-          await setNpcRevealed(supabase, npcId, revealed)
-        } finally {
-          // Before the re-read, so that it shows the server's version; a newer click keeps its own value
+      await writeAndSettle(
+        () => setNpcRevealed(supabase, npcId, revealed),
+        // A newer click keeps its own value
+        () => {
           if (pendingReveals.get(npcId) === change) pendingReveals.delete(npcId)
-        }
-      }, reloaders.npcs)
+        },
+        reloaders.npcs,
+      )
     })
     revealQueues.set(npcId, queued)
     await queued

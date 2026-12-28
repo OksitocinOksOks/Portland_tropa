@@ -1,7 +1,7 @@
 import { listProfiles, type ProfileId } from '../repositories/profiles.ts'
 import { onConnectionDoubt } from '../supabase/connection.ts'
 import { forgetRefreshFailure, hasStoredSession, supabase } from '../supabase/client.ts'
-import { AppError, toAppError } from '../supabase/errors.ts'
+import { AppError, isSessionOver, toAppError } from '../supabase/errors.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { profiles, setProfiles } from './profiles.svelte.ts'
 import { createReloader } from './reloader.ts'
@@ -57,7 +57,7 @@ function waitForConnection(error: AppError) {
 function checkConnection(error?: AppError) {
   if (status !== 'signed-in' || connectionError) return
   if (error) waitForConnection(error)
-  else if (!verifying) void verifySession()
+  else if (!verifying) void verify(false)
 }
 
 export async function loadProfiles(): Promise<void> {
@@ -113,36 +113,37 @@ export function initAuth() {
   }
 }
 
-export async function verifySession(): Promise<void> {
+export function verifySession(): Promise<void> {
+  return verify(true)
+}
+
+// A check after a failed request leaves the list as it is: the sections that follow the list would read again, fail
+// again and start the next check, in a loop
+async function verify(updatesProfiles: boolean): Promise<void> {
   const version = ++verificationVersion
   clearTimeout(retryTimer)
   forgetRefreshFailure()
   verifying += 1
   try {
-    const [userResult, list] = await Promise.all([supabase.auth.getUser(), listProfiles(supabase)])
+    const [userResult, listResult] = await Promise.all([
+      supabase.auth.getUser(),
+      listProfiles(supabase).then(
+        (list) => ({ list, error: null }),
+        (error: unknown) => ({ list: null, error }),
+      ),
+    ])
     if (version !== verificationVersion) return
-    setProfiles(list)
-
-    if (userResult.error || !userResult.data.user?.email) {
-      if (userResult.error) {
-        const appError = toAppError(userResult.error)
-        if (isConnectionError(appError)) {
-          waitForConnection(appError)
-          return
-        }
-      }
-      await supabase.auth.signOut({ scope: 'local' })
-      handleSignedOut()
-      return
+    if (userResult.error) {
+      if (isSessionOver(userResult.error)) return await endSession()
+      throw userResult.error
     }
+    if (!listResult.list) throw listResult.error
+    const { list } = listResult
+    if (updatesProfiles) setProfiles(list)
 
-    const email = userResult.data.user.email.toLowerCase()
+    const email = userResult.data.user.email?.toLowerCase()
     const matchedProfileId = list.find((profile) => profile.email === email && !profile.isArchived)?.id
-    if (!matchedProfileId) {
-      await supabase.auth.signOut({ scope: 'local' })
-      handleSignedOut()
-      return
-    }
+    if (!matchedProfileId) return await endSession()
 
     profileId = matchedProfileId
     localStorage.setItem(PROFILE_STORAGE_KEY, matchedProfileId)
@@ -153,15 +154,17 @@ export async function verifySession(): Promise<void> {
   } catch (error) {
     if (version !== verificationVersion) return
     const appError = toAppError(error)
-    if (isConnectionError(appError)) {
-      waitForConnection(appError)
-      return
-    }
-    await supabase.auth.signOut({ scope: 'local' })
-    handleSignedOut()
+    // The answer says nothing about the session. A page that works goes on: its next failure asks again
+    if (!updatesProfiles && !isConnectionError(appError)) console.error(error)
+    else waitForConnection(appError)
   } finally {
     verifying -= 1
   }
+}
+
+async function endSession() {
+  await supabase.auth.signOut({ scope: 'local' })
+  handleSignedOut()
 }
 
 export async function signIn(selectedProfileId: ProfileId, password: string): Promise<void> {
@@ -202,7 +205,7 @@ export async function signIn(selectedProfileId: ProfileId, password: string): Pr
 // The server ends the sessions of a player who got a new password. supabase-js drops a session that is gone.
 async function checkSessionExists() {
   const { error } = await supabase.auth.getUser()
-  if (error && !isConnectionError(toAppError(error))) await signOut()
+  if (error && isSessionOver(error)) await signOut()
 }
 
 // The list changes for everyone at once; a player who is no longer in it goes to the login screen
@@ -268,6 +271,10 @@ export const auth = {
   // The server has answered, and nothing has failed since then
   get isConnected() {
     return verified && connectionError === null
+  },
+  // Something that has waited may be sent: its author is signed in, and the connection is there
+  canSendAs(id: ProfileId) {
+    return profileId === id && connectionError === null
   },
   get reconnections() {
     return reconnections

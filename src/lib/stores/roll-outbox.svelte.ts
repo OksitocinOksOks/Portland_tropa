@@ -103,7 +103,8 @@ async function sendAll() {
       } catch (error) {
         if (sender !== owner) return
         const { kind } = toAppError(error)
-        if (kind === 'network' || kind === 'rate-limit' || kind === 'unknown') {
+        // forbidden: the function refuses only a stranger, so it is the token or something on the way to the server
+        if (kind !== 'server' && kind !== 'not-found') {
           console.error(error)
           holdAll()
           retryTimer = setTimeout(() => void sendAll(), RETRY_DELAY_MS)

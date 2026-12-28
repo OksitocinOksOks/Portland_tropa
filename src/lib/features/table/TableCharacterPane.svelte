@@ -80,6 +80,8 @@
 
   const notesLoaded = $derived(shown.kind === 'npc' ? gameTable.npcNotesLoaded : gameTable.characterNotesLoaded)
 
+  // The screen of another participant is another component: the profile does not change here
+  const author = untrack(() => profileId)
   const notes = new NoteDraft(
     async (key, value) => {
       const [kind, id] = key.split(':')
@@ -88,12 +90,8 @@
     },
     (error) => gameTable.reportError(error),
     {
-      isOffline: () => auth.connectionError !== null,
-      // The screen of another participant is another component: the profile does not change here
-      store: browserNoteStore(
-        untrack(() => profileId),
-        'card',
-      ),
+      canSend: () => auth.canSendAs(author),
+      store: browserNoteStore(author, 'card'),
       load: (key) => {
         const [kind, id] = key.split(':')
         return gameTable.readNotes(kind === 'npc' ? 'npc' : 'character', id)
@@ -382,7 +380,10 @@
             <BlockTitle>
               {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
             </BlockTitle>
-            {#if notesEditable}<SavedMark visible={notes.saved.visible} waiting={offline && notes.unsent} />{/if}
+            {#if notesEditable}<SavedMark
+                visible={notes.saved.visible}
+                waiting={(offline || notes.delayed) && notes.unsent}
+              />{/if}
           </div>
           {#if notesEditable}
             <label class="table-visually-hidden" for="character-notes-field">Заметки</label>

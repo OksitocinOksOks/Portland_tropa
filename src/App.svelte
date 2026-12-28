@@ -127,17 +127,23 @@
   )
   // The other sections load while there is a connection
   const isSectionReady = $derived(isTableView ? isTableReady : auth.isConnected)
-  const sectionKey = $derived(`${router.route} ${compactProfileId !== null} ${auth.profileId}`)
+  // Only the table has another view in a small window
+  const sectionKey = $derived(
+    `${router.route} ${router.route === 'table' && compactProfileId !== null} ${auth.profileId}`,
+  )
   let openedKey = $state<string | null>(null)
   // Before the page changes: a section that has just been replaced must not vouch for the next one
   $effect.pre(() => {
     if (isSectionReady) openedKey = sectionKey
+    // Left: when it is opened again, it has nothing to show until it loads
+    else if (openedKey !== sectionKey) openedKey = null
   })
   const isConnectionLost = $derived(auth.connectionError !== null)
   const connectionPanel = $derived(isConnectionLost && openedKey !== sectionKey)
   const connectionNotice = $derived.by(() => {
     if (!isConnectionLost || connectionPanel) return undefined
-    if (!isTableView || (compactPlayerId && compactNav.tab !== 'roll'))
+    // A message of the phone over the table does not go by itself
+    if (!isTableView || phone.isOpen || (compactPlayerId && compactNav.tab !== 'roll'))
       return 'Нет связи. Не обновляй страницу: несохранённое пропадёт.'
     return auth.profileId === 'master'
       ? 'Нет связи. Не обновляй страницу: броски и заметки отправятся сами, остальное вернётся вместе со связью.'

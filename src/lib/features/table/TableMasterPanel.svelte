@@ -339,7 +339,7 @@
         <FieldLabel as="p">
           <span class="master-panel-notes-title" data-testid="master-panel-notes-title" title={data.scene.title}>
             Заметки к сцене · <b>{data.scene.title}</b>
-          </span><SavedMark visible={notes.saved.visible} waiting={offline && notes.unsent} />
+          </span><SavedMark visible={notes.saved.visible} waiting={(offline || notes.delayed) && notes.unsent} />
         </FieldLabel>
         <label class="table-visually-hidden" for="master-panel-scene-notes">Заметки мастера к сцене</label>
         <TextArea

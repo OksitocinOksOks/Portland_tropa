@@ -1,5 +1,7 @@
 // NoteDraft save order and retry without a browser
 import { test, expect } from '@playwright/test'
+import type { NoteStore, UnsentNote } from '../src/lib/features/table/note-store.ts'
+import { AppError } from '../src/lib/supabase/errors.ts'
 
 // ponytail: the Svelte compiler is not run here, so the $state rune is a plain value
 ;(globalThis as { $state?: unknown }).$state = (value: unknown) => value
@@ -94,4 +96,37 @@ test('забытый текст завершённой записи не меш�
   expect(await draft.flush()).toBe(true)
   expect(saved).toEqual(['scene:2=новая'])
   expect(errors).toEqual([])
+})
+
+test('отказ по одной записи не стирает её текст и не мешает остальным', async () => {
+  const kept = new Map<string, UnsentNote>()
+  const store: NoteStore = {
+    read: () => new Map(),
+    write: (key, note) => void kept.set(key, note),
+    remove: (key) => void kept.delete(key),
+  }
+  const saved: string[] = []
+  let signedIn = true
+  const draft = new NoteDraft(
+    async (key, value) => {
+      if (key === 'npc:1') throw new AppError('forbidden', 'No rights')
+      saved.push(`${key}=${value}`)
+    },
+    () => {},
+    { store, canSend: () => signedIn },
+  )
+  // After signing out nothing is sent as a guest
+  signedIn = false
+  draft.sync('npc:1', '')
+  draft.input('первая')
+  draft.sync('npc:2', '')
+  draft.input('вторая')
+  expect(await draft.flush()).toBe(false)
+  expect([...kept.keys()]).toEqual(['npc:1', 'npc:2'])
+  expect(saved).toEqual([])
+
+  signedIn = true
+  expect(await draft.flush()).toBe(false)
+  expect(saved).toEqual(['npc:2=вторая'])
+  expect([...kept.keys()]).toEqual(['npc:1'])
 })

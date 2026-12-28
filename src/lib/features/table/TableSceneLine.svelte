@@ -16,7 +16,7 @@
   const line = new NoteDraft(
     (id, value) => gameTable.saveSceneLine(id, value),
     (error) => gameTable.reportError(error),
-    { isOffline: () => auth.connectionError !== null },
+    { canSend: () => auth.canSendAs('master') },
   )
 
   $effect(() => {

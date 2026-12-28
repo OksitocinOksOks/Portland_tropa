@@ -1,6 +1,6 @@
 // A text field that saves itself: about 500 ms after the last keystroke, on blur and when it switches to
 // another record. While a record has unsaved text, values from the server do not overwrite it.
-import { isWriteRefused, toAppError } from '../../supabase/errors.ts'
+import { isRecordGone, toAppError } from '../../supabase/errors.ts'
 import { SavedNotice } from '../../ui/saved-notice.svelte.ts'
 import type { NoteStore, UnsentNote } from './note-store.ts'
 
@@ -18,8 +18,8 @@ export async function flushAllDrafts(): Promise<boolean> {
 }
 
 interface NoteDraftOptions {
-  // Without a connection nothing is sent: the owner calls flush when it is back
-  isOffline?: () => boolean
+  // False without a connection and after signing out: nothing is sent, the owner calls flush when it may be
+  canSend?: () => boolean
   // Notes only: the text outlives the page, and before a late save the server is asked for its own text
   store?: NoteStore
   load?: (key: string) => Promise<string>
@@ -36,6 +36,8 @@ export class NoteDraft {
   value = $state('')
   // The text on the screen has not reached the server
   unsent = $state(false)
+  // The last try has not reached the server, the next one comes by itself
+  delayed = $state(false)
   // For SavedMark: the text on the screen has just reached the server
   readonly saved = new SavedNotice()
   #key: string | null = null
@@ -138,9 +140,14 @@ export class NoteDraft {
     if (key === this.#key) this.#show()
   }
 
+  #canSend(): boolean {
+    return this.#options.canSend?.() ?? true
+  }
+
   async #savePending(): Promise<boolean> {
+    let ok = true
     for (const key of [...this.#pending.keys()]) {
-      if (this.#options.isOffline?.()) {
+      if (!this.#canSend()) {
         for (const waiting of this.#pending.keys()) this.#late.add(waiting)
         return false
       }
@@ -156,20 +163,30 @@ export class NoteDraft {
         const note = this.#pending.get(key)
         // Dropped by keepOnly while the save was running: nobody waits for it
         if (!note) continue
-        if (toAppError(error).kind === 'network') {
+        // Signed out meanwhile: a refusal is meant for a guest, the text waits for its author
+        if (!this.#canSend()) {
+          this.#late.add(key)
+          return false
+        }
+        const { kind } = toAppError(error)
+        if (kind === 'network' || kind === 'rate-limit') {
           // The answer may be all that is lost
           this.#late.add(key)
           if (value !== undefined) this.#keep(key, { ...note, known: [...note.known, value] })
           if (!this.#disposed) this.#timer = setTimeout(() => void this.flush(), RETRY_DELAY_MS)
-          if (this.#options.isOffline?.()) return false
-        } else if (this.#options.store && key !== this.#key && isWriteRefused(error)) {
-          // Its record is gone: the text would hold back all the others for good
-          this.#forget(key)
+          this.delayed = true
+          // «Ждёт отправки» stands over a text that is kept in the browser
+          if (this.#options.store) console.error(error)
+          else this.#onError(error)
+          return false
         }
-        // Keep this and the remaining texts for the next keystroke or blur
+        if (this.#options.store && key !== this.#key && isRecordGone(error)) this.#forget(key)
+        // The text stays for the next keystroke or blur, and does not hold back the others
         this.#onError(error)
-        return false
+        ok = false
+        continue
       }
+      this.delayed = false
       this.#late.delete(key)
       // Typing during the save left a newer text: it stays for the next save
       const note = this.#pending.get(key)
@@ -184,6 +201,6 @@ export class NoteDraft {
         this.saved.show()
       }
     }
-    return true
+    return ok
   }
 }

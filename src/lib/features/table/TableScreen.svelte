@@ -64,7 +64,7 @@
   let openPhotoId = $state<string | null>(null)
   let openHandoutId = $state<string | null>(null)
   let panelOpen = $state(false)
-  const masterPanel = new MasterPanelState()
+  const masterPanel = new MasterPanelState(untrack(() => isMaster))
   let settledRollId = $state<string | null>(null)
   let endConfirm = $state(false)
   let ending = $state(false)
