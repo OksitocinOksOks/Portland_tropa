@@ -147,8 +147,6 @@
     if (compactPlayerId) return 'Кубик работает, бросок отправится сам. Остальное заработает, когда связь вернётся.'
     return 'Кубик и заметки работают и отправятся сами. Сцена, карта и телефон включатся вместе со связью.'
   })
-  // The table shows it in the row of the scene, so that nothing on it moves
-  const isNoticeOnTable = $derived(router.route === 'table' && compactProfileId === null)
 
   // Rolls wait for the connection in the browser, whatever section is open
   $effect(() => {
@@ -229,13 +227,13 @@
     isMaster={auth.profileId === 'master'}
     activeRoute={router.route}
     connectionLost={connectionPanel}
-    connectionNotice={isNoticeOnTable ? undefined : connectionNotice}
+    {connectionNotice}
     onlogout={logout}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
     {#key router.route}
       {#if router.route === 'table'}
-        <TableScreen connectionNotice={isNoticeOnTable ? connectionNotice : undefined} />
+        <TableScreen />
       {:else if router.route === 'materials' && auth.profileId}
         {#key auth.profileId}
           <MaterialsScreen profileId={auth.profileId} />

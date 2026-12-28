@@ -11,11 +11,14 @@
   })
 </script>
 
-<Story name="Во всю ширину раздела" />
-<Story
-  name="В строке"
-  args={{
-    inline: true,
-    text: 'Кубик и заметки работают и отправятся сами. Сцена, карта и телефон заработают, когда связь вернётся.',
-  }}
-/>
+<Story name="Под шапкой" />
+<Story name="Не помещается, целиком в подсказке">
+  {#snippet template(args)}
+    <div style="width: 360px"><ConnectionStrip {...args} /></div>
+  {/snippet}
+</Story>
+<Story name="На смартфоне" args={{ wrap: true }}>
+  {#snippet template(args)}
+    <div style="width: 360px"><ConnectionStrip {...args} /></div>
+  {/snippet}
+</Story>

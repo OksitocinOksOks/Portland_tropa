@@ -329,7 +329,10 @@ test('NPC, которого открыли и сразу скрыли, оста�
   await expect(item).toHaveAttribute('data-revealed', 'false')
 })
 
-test('плашка «Нет связи» стоит в строке сцены и ничего не сдвигает', async ({ asMaster, asPlayer }) => {
+test('полоска «Нет связи» стоит под шапкой и ничего не сдвигает ни на столе, ни в других разделах', async ({
+  asMaster,
+  asPlayer,
+}) => {
   await startScene(asMaster, asPlayer)
   for (const page of [asMaster, asPlayer]) {
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -344,11 +347,28 @@ test('плашка «Нет связи» стоит в строке сцены �
     await expect(strip).toBeVisible()
     expect(await places()).toEqual(before)
     const notice = (await strip.boundingBox())!
-    expect(notice.x + notice.width).toBeLessThanOrEqual(before[2]!.x)
-    expect(notice.y + notice.height).toBeLessThanOrEqual(before[1]!.y)
+    expect(notice.y + notice.height).toBeLessThanOrEqual(before[0]!.y)
+    expect(notice.y + notice.height).toBeLessThanOrEqual(before[2]!.y)
     await page.context().setOffline(false)
     await expect(strip).toHaveCount(0, { timeout: 20_000 })
   }
+
+  await asPlayer.evaluate(() => (location.hash = '#/characters'))
+  const card = asPlayer.getByTestId('character-card').first()
+  await expect(card).toBeVisible()
+  const place = await card.boundingBox()
+  await asPlayer.context().setOffline(true)
+  const strip = asPlayer.getByTestId('connection-strip')
+  await expect(strip).toBeVisible({ timeout: 20_000 })
+  expect(await card.boundingBox()).toEqual(place)
+
+  // What does not fit is cut, the whole text is in the tooltip
+  await strip.hover()
+  await expect(strip).not.toHaveAttribute('title')
+  await strip.evaluate((element) => (element.style.width = '300px'))
+  await asPlayer.mouse.move(0, 300)
+  await strip.hover({ position: { x: 100, y: 10 } })
+  await expect(strip).toHaveAttribute('title', /связь вернётся/)
 })
 
 test('клик, до которого не дошла очередь из-за обрыва связи, не остаётся на экране', async ({ asMaster, asPlayer }) => {

@@ -60,7 +60,6 @@
   class:is-window-too-small={isTooSmall}
   class:is-compact={!!compact}
   class:is-replaced={isReplaced}
-  class:has-connection-notice={connectionNotice}
   inert={isReplaced}
   style:height={compact && visible.current && `${visible.current.height}px`}
   style:top={compact && visible.current && `${visible.current.top}px`}
@@ -81,7 +80,7 @@
   {/if}
 
   {#if connectionNotice && !isReplaced && !isTooSmall}
-    <div class="inner-layout-notice"><ConnectionStrip text={connectionNotice} /></div>
+    <div class="inner-layout-notice"><ConnectionStrip wrap={!!compact} text={connectionNotice} /></div>
   {/if}
 
   {#if hasFitted || compact}
@@ -125,16 +124,12 @@
     outline: none;
   }
 
+  /* In the free space between the buttons of the header and the section, so that nothing moves. Above the header:
+     its lower edge would take the hover */
   .inner-layout-notice {
     position: absolute;
-    z-index: 3;
-    inset: 64px 0 auto;
-  }
-
-  .inner-layout.has-connection-notice {
-    > .inner-layout-content {
-      top: 100px;
-    }
+    z-index: 5;
+    inset: 54px 0 auto;
   }
 
   /* Both: a part of the map makes itself visible, and dialogs of the section are above the page */

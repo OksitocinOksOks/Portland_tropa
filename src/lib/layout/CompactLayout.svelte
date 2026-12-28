@@ -27,7 +27,7 @@
   <div class="scene-image" aria-hidden="true"></div>
   <div class="scene-layer vignette" aria-hidden="true"></div>
   {#if connectionNotice}
-    <div class="compact-layout-notice"><ConnectionStrip text={connectionNotice} /></div>
+    <div class="compact-layout-notice"><ConnectionStrip wrap text={connectionNotice} /></div>
   {/if}
   <div class="compact-layout-content" inert={connectionLost}>
     {@render children?.()}

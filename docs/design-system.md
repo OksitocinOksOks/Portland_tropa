@@ -190,7 +190,7 @@ Dec 12, 2026 · @Olga · значения сверены с кодом Dec 14, 2
 | Внутренняя раскладка | [InnerLayout.svelte](../src/lib/layout/InnerLayout.svelte) | статичная сцена, шапка и бегущая строка внутренних страниц | обычная, маленькое окно |
 | Раскладка смартфона | [CompactLayout.svelte](../src/lib/layout/CompactLayout.svelte) | статичная сцена и колонка до 560 px, высота следует за клавиатурой, см. [smartphone.md](smartphone.md) | обычная, нет связи |
 | Нет связи с сервером | [ConnectionLostOverlay.svelte](../src/lib/layout/ConnectionLostOverlay.svelte) | панель с «Ждём сеть» поверх содержимого обеих раскладок после входа | одно |
-| Полоска «Нет связи» | [ConnectionStrip.svelte](../src/lib/ui/ConnectionStrip.svelte) | что работает без связи, что нет и когда заработает; место задаёт родитель | во всю ширину раздела, плашка в строке сцены (`inline`) |
+| Полоска «Нет связи» | [ConnectionStrip.svelte](../src/lib/ui/ConnectionStrip.svelte) | что работает без связи, что нет и когда заработает; место задаёт родитель | одна строка 22 px под шапкой, лишнее обрезано и видно в подсказке; на смартфоне в несколько строк (`wrap`) |
 | «Ждём сеть» | [ConnectionWait.svelte](../src/lib/ui/ConnectionWait.svelte) | вместо кнопки «Повторить», пока нет сети: сайт продолжит сам | одно |
 | Шапка внутренних страниц | [InnerHeader.svelte](../src/lib/layout/InnerHeader.svelte) | навигация, профиль и выход | игрок, мастер |
 | Заглушка маленького окна | [SmallWindowNotice.svelte](../src/lib/layout/SmallWindowNotice.svelte) | сообщает мастеру о минимальном размере окна | одно |
