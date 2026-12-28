@@ -2,6 +2,7 @@
   // Right pane: what the roll is for, the d20 button, the master's requests and hidden rolls, the latest result and
   // the log. Behaviour: docs/rolls.md
   import type { ProfileId } from '../../repositories/profiles.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
@@ -32,6 +33,7 @@
   // The own result is not known yet: a dash stands for it
   const rolling = $derived(ownRoll.rolling)
   const busy = $derived(ownRoll.busy)
+  const offline = $derived(auth.connectionError !== null)
   const isMaster = $derived(profileId === 'master')
   const rolls = $derived(
     gameTable.rollLog.filter(
@@ -81,7 +83,7 @@
   {#if isMaster}
     <div class="rolls-master-actions">
       <SecondaryButton
-        disabled={busy}
+        disabled={busy || offline}
         title="Скрытый бросок: результат увидишь только ты"
         onclick={() => ownRoll.start(undefined, true)}
         data-testid="hidden-roll-button"
@@ -91,6 +93,7 @@
       </SecondaryButton>
       <SecondaryButton
         aria-expanded={requestFormOpen}
+        disabled={offline}
         title="Запросить бросок у игроков"
         onclick={() => (requestFormOpen = !requestFormOpen)}
         data-testid="roll-request-open"
@@ -106,6 +109,7 @@
         <FieldLabel as="p"><span>Ждём · <b>{gameTable.rollRequests.length}</b></span></FieldLabel>
         {#if gameTable.rollRequests.length > 1}
           <SecondaryButton
+            disabled={offline}
             onclick={() => void gameTable.cancelRollRequests(gameTable.rollRequests.map(({ id }) => id))}
             data-testid="roll-request-cancel-all"
           >
@@ -120,11 +124,13 @@
               title="{profiles.nameOf(profile_id)} · {text}"
               data-testid="roll-request-pill"
               data-profile-id={profile_id}
-              remove={{
-                label: `Отменить запрос: ${profiles.nameOf(profile_id)}`,
-                onclick: () => void gameTable.cancelRollRequests([id]),
-                testId: 'roll-request-cancel',
-              }}
+              remove={offline
+                ? undefined
+                : {
+                    label: `Отменить запрос: ${profiles.nameOf(profile_id)}`,
+                    onclick: () => void gameTable.cancelRollRequests([id]),
+                    testId: 'roll-request-cancel',
+                  }}
             >
               {profiles.nameOf(profile_id)} · {text}
             </Pill>
@@ -156,12 +162,16 @@
         <p class="rolls-result-value" data-testid="roll-result-value">{last.value}</p>
         {#if lastMark}<p class="rolls-result-mark">{ROLL_MARK_LABELS[lastMark]}</p>{/if}
         <p class="rolls-result-caption">
-          {#if last.hidden}
-            скрытый
+          {#if last.waiting}
+            d20 · ждёт отправки
           {:else}
-            d20 · <b class:is-self={last.profile_id === profileId}>{profiles.nameOf(last.profile_id)}</b>
+            {#if last.hidden}
+              скрытый
+            {:else}
+              d20 · <b class:is-self={last.profile_id === profileId}>{profiles.nameOf(last.profile_id)}</b>
+            {/if}
+            · {formatRollTime(last.created_at, now)}
           {/if}
-          · {formatRollTime(last.created_at, now)}
         </p>
       {:else}
         <p class="rolls-result-value">—</p>

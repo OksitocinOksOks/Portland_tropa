@@ -55,6 +55,7 @@
 
   const profileId = $derived(auth.profileId)
   const isMaster = $derived(profileId === 'master')
+  const offline = $derived(auth.connectionError !== null)
   // A player's small window shows the smartphone view: the dice fall there
   const onScreen = $derived(isMaster || !isWindowTooSmall())
   const assets = new TableAssetUrls()
@@ -171,6 +172,8 @@
   }
 
   $effect(() => {
+    // Not known yet: a note left from the last visit may belong to this scene
+    if (!tableState.loaded) return
     const sceneId = tableState.activeSceneId
     untrack(() => masterPanel.startScene(sceneId))
   })
@@ -180,6 +183,13 @@
     const sceneId = data?.scene.id ?? null
     const server = gameTable.sceneNotes
     masterPanel.notes.sync(sceneId, server && server.sceneId === sceneId ? server.content : '')
+  })
+
+  // The notes that have waited for the connection
+  $effect(() => {
+    if (!isMaster) return
+    void auth.reconnections
+    untrack(() => void masterPanel.notes.flush())
   })
 
   // «Показать всем»: a new showing opens the photo or the handout here, its end closes it. In between everyone may close it
@@ -369,7 +379,7 @@
           </SecondaryButton>
           <SecondaryButton
             tone={endConfirm ? 'confirm' : 'danger'}
-            disabled={ending}
+            disabled={ending || offline}
             onclick={endScene}
             data-testid="end-scene-button"
             data-confirm={endConfirm}
@@ -421,14 +431,14 @@
                     tone="default"
                     title="Фото будет во всех сценах этой локации"
                     data-testid="photo-move-to-location"
-                    disabled={moving}
+                    disabled={moving || offline}
                     onconfirm={() => void movePhotoToLocation(openPhoto.id)}
                   />
                 {/key}
               {/if}
               <SecondaryButton
                 aria-pressed={shown}
-                disabled={showing}
+                disabled={showing || offline}
                 data-testid="photo-show-everyone"
                 data-shown={shown}
                 onclick={() => void showPhotoToEveryone(shown ? null : openPhoto.id)}
@@ -456,7 +466,7 @@
           <div class="table-view-close">
             {#if isMaster && data?.scene.shown_handout_id === openHandout.id}
               <SecondaryButton
-                disabled={showing}
+                disabled={showing || offline}
                 data-testid="handout-hide-everyone"
                 onclick={() => void hideHandoutFromEveryone()}
               >
@@ -521,6 +531,7 @@
           <TableNpcStrip
             npcs={gameTable.sceneNpcs}
             {isMaster}
+            {offline}
             {assets}
             onreveal={(npcId, revealed) => void gameTable.setNpcRevealed(npcId, revealed)}
           />
@@ -531,6 +542,7 @@
           {openPhotoId}
           shownPhotoId={data.scene.shown_photo_id ?? data.scene.shown_location_photo_id}
           {uploading}
+          {offline}
           {assets}
           onopen={togglePhoto}
           onaddphotos={choosePhotos}

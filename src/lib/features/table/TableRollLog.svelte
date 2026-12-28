@@ -2,6 +2,7 @@
   // The shared roll log; the master also finds their hidden rolls here and can reveal them
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { ROLL_LOG_LIMIT } from '../../repositories/game-table.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable, type LogRoll } from '../../stores/game-table.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import ConfirmButton from '../../ui/ConfirmButton.svelte'
@@ -17,7 +18,7 @@
 
   let { rolls, profileId, now }: Props = $props()
   const days = $derived(groupByDay(rolls, now))
-  const sharedCount = $derived(rolls.filter((roll) => !roll.hidden).length)
+  const sharedCount = $derived(rolls.filter((roll) => !roll.hidden && !roll.waiting).length)
 </script>
 
 {#snippet rollValue(roll: LogRoll)}
@@ -52,9 +53,11 @@
               class:is-labelled={label}
               class:is-last={roll === rolls[0]}
               class:is-hidden={roll.hidden}
+              class:is-waiting={roll.waiting}
               data-profile-id={roll.profile_id}
               data-roll-id={roll.id}
               data-hidden={roll.hidden}
+              data-waiting={roll.waiting}
             >
               <div class="rolls-log-row">
                 <span class="rolls-log-time">
@@ -74,6 +77,13 @@
                   <span class="rolls-log-entry is-value">{@render rollValue(roll)}</span>
                 </div>
               {/if}
+              {#if roll.waiting}
+                <div class="rolls-log-row">
+                  <span class="rolls-log-label" title="Бросок уйдёт в общий журнал, когда вернётся связь">
+                    Ждёт отправки
+                  </span>
+                </div>
+              {/if}
               {#if roll.hidden}
                 <div class="rolls-log-row">
                   <span class="rolls-log-label">Скрыт</span>
@@ -81,6 +91,7 @@
                     tone="default"
                     label="Открыть всем"
                     question="Точно?"
+                    disabled={auth.connectionError !== null}
                     data-testid="roll-reveal"
                     onconfirm={() => void gameTable.revealRoll(roll.id)}
                   />
@@ -176,6 +187,10 @@
     .rolls-log-label {
       padding: 2px 0;
     }
+  }
+
+  .rolls-log-item.is-waiting {
+    opacity: 0.75;
   }
 
   .rolls-log-item.is-hidden {

@@ -4,6 +4,7 @@
   import { GAME } from '../../../game/game.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { STAT_KEYS, STAT_REASON_MAX_LENGTH, type StatKey } from '../../repositories/game-table.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable, type StatTarget } from '../../stores/game-table.svelte.ts'
   import { handouts } from '../../stores/handouts.svelte.ts'
   import { phone } from '../../stores/phone.svelte.ts'
@@ -20,6 +21,7 @@
   import TextArea from '../../ui/TextArea.svelte'
   import TextInput from '../../ui/TextInput.svelte'
   import { NoteDraft } from './note-draft.svelte.ts'
+  import { browserNoteStore } from './note-store.ts'
   import { formatDelta, summarizeStatChanges } from './stat-changes.ts'
   import { StatReason } from './stat-reason.svelte.ts'
   import { characterDisplayName } from '../characters/display-name.ts'
@@ -68,6 +70,7 @@
   )
   const masterPhoneCount = $derived(phone.unreadCount('master'))
   const canEditStats = $derived(isMaster)
+  const offline = $derived(auth.connectionError !== null)
   // Players write their own notes, the master writes NPC notes; player notes are read-only for the master
   const notesEditable = $derived(!compact && (shown.kind === 'npc' || !isMaster))
   const notesKey = $derived(shown.kind === 'npc' ? `npc:${shown.npcId}` : `character:${shown.profileId}`)
@@ -84,7 +87,25 @@
       else await gameTable.saveCharacterNotes(id, value)
     },
     (error) => gameTable.reportError(error),
+    {
+      isOffline: () => auth.connectionError !== null,
+      // The screen of another participant is another component: the profile does not change here
+      store: browserNoteStore(
+        untrack(() => profileId),
+        'card',
+      ),
+      load: (key) => {
+        const [kind, id] = key.split(':')
+        return gameTable.readNotes(kind === 'npc' ? 'npc' : 'character', id)
+      },
+    },
   )
+
+  // Notes left from the last visit, and the ones written while there was no connection
+  $effect(() => {
+    void auth.reconnections
+    untrack(() => void notes.flush())
+  })
 
   $effect(() => {
     notes.sync(notesEditable ? notesKey : null, serverNotes)
@@ -291,6 +312,7 @@
                     {value}
                     label={GAME.statLabels[stat]}
                     size="small"
+                    disabled={offline}
                     onselect={(dot) => clickDot(stat, dot, value)}
                   />
                   <div class="character-stat-steps">
@@ -300,7 +322,7 @@
                       aria-label="Уменьшить: {GAME.statLabels[stat]}"
                       data-testid="character-stat-step"
                       data-delta="-1"
-                      disabled={value <= 1}
+                      disabled={offline || value <= 1}
                       onclick={() => changeStat(stat, value - 1)}
                     >
                       <Icon name="minus" />
@@ -311,7 +333,7 @@
                       aria-label="Увеличить: {GAME.statLabels[stat]}"
                       data-testid="character-stat-step"
                       data-delta="1"
-                      disabled={value >= 10}
+                      disabled={offline || value >= 10}
                       onclick={() => changeStat(stat, value + 1)}
                     >
                       <Icon name="plus" />
@@ -360,7 +382,7 @@
             <BlockTitle>
               {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
             </BlockTitle>
-            {#if notesEditable}<SavedMark visible={notes.saved.visible} />{/if}
+            {#if notesEditable}<SavedMark visible={notes.saved.visible} waiting={offline && notes.unsent} />{/if}
           </div>
           {#if notesEditable}
             <label class="table-visually-hidden" for="character-notes-field">Заметки</label>

@@ -1,0 +1,168 @@
+// The open table without a connection (docs/game-table.md, «Стол без связи»; docs/rolls.md, «Бросок без связи»)
+import type { BrowserContext, Page } from '@playwright/test'
+import { test, expect } from './fixtures.ts'
+import { mockRealtime } from './realtime-mock.ts'
+import { PLAYER_ID } from './test-profiles.ts'
+
+const RECOVERY = { timeout: 20_000 }
+
+const strip = (page: Page) => page.getByTestId('connection-strip')
+const waitingRolls = (page: Page) => page.locator('[data-roll-id][data-waiting="true"]')
+
+interface SentRoll {
+  p_id: string
+  p_value: number
+  p_label?: string
+  p_request_id?: string
+}
+
+// The log of the server: a repeated id is written down once
+async function mockRolls(page: Page | BrowserContext, requests: object[] = []) {
+  const server = { calls: [] as SentRoll[], rows: [] as { id: string }[], requests, loseAnswer: false }
+  await page.route('**/rest/v1/rolls*', (route) => route.fulfill({ json: server.rows }))
+  await page.route('**/rest/v1/roll_requests*', (route) => route.fulfill({ json: server.requests }))
+  await page.route('**/rest/v1/rpc/record_roll', (route) => {
+    const sent: SentRoll = route.request().postDataJSON()
+    server.calls.push(sent)
+    const row = server.rows.find(({ id }) => id === sent.p_id) ?? {
+      id: sent.p_id,
+      created_at: new Date().toISOString(),
+      profile_id: PLAYER_ID,
+      value: sent.p_value,
+      label: sent.p_label ?? null,
+      stat_value: null,
+    }
+    if (!server.rows.includes(row)) server.rows = [row, ...server.rows]
+    server.requests = []
+    if (server.loseAnswer) {
+      server.loseAnswer = false
+      return route.abort()
+    }
+    return route.fulfill({ json: row })
+  })
+  return server
+}
+
+async function openTable(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./#/table')
+  await expect(page.getByTestId('roll-log')).toHaveAttribute('data-loaded', 'true')
+  await expect(page.getByTestId('character-card')).toBeVisible()
+}
+
+test('без связи стол остаётся, бросок ждёт отправки и записывается один раз', async ({ asPlayer: page }) => {
+  await mockRealtime(page)
+  const request = {
+    id: '00000000-0000-4000-8000-000000000001',
+    created_at: new Date().toISOString(),
+    profile_id: PLAYER_ID,
+    label: 'Удача',
+    stat: null,
+  }
+  const server = await mockRolls(page, [request])
+  await openTable(page)
+  await expect(page.getByTestId('roll-request')).toBeVisible()
+
+  await page.context().setOffline(true)
+  await expect(strip(page)).toBeVisible()
+  await expect(page.getByTestId('connection-overlay')).toHaveCount(0)
+
+  await page.getByTestId('roll-button').click()
+  await expect(waitingRolls(page)).toHaveCount(1)
+  // The request is answered here, though the server does not know it yet
+  await expect(page.getByTestId('roll-request')).toHaveCount(0)
+  await expect(page.getByTestId('roll-button')).toBeEnabled()
+  await page.getByTestId('roll-button').click()
+  await expect(waitingRolls(page)).toHaveCount(2)
+  expect(server.calls).toEqual([])
+
+  server.loseAnswer = true
+  await page.context().setOffline(false)
+  await expect(strip(page)).toHaveCount(0, RECOVERY)
+  await expect.poll(() => server.rows.length, RECOVERY).toBe(2)
+  await expect(waitingRolls(page)).toHaveCount(0, RECOVERY)
+  await expect(page.locator('[data-roll-id]')).toHaveCount(2)
+  // In the order they were thrown; the first one answered the request
+  const [second, first] = server.rows
+  expect(server.calls[0]).toMatchObject({ p_id: first.id, p_request_id: request.id })
+  expect(server.calls.at(-1)).toMatchObject({ p_id: second.id })
+  expect(server.calls.at(-1)?.p_request_id).toBeUndefined()
+})
+
+test('бросок, который не успел уйти, отправляется после нового открытия сайта', async ({ asPlayer: page }) => {
+  await mockRealtime(page)
+  const server = await mockRolls(page)
+  await page.route('**/rest/v1/rpc/record_roll', (route) => route.abort())
+  await openTable(page)
+  await page.getByTestId('roll-button').click()
+  await expect(waitingRolls(page)).toHaveCount(1, RECOVERY)
+  const id = await waitingRolls(page).getAttribute('data-roll-id')
+  // One failed request is not a lost connection
+  await expect(strip(page)).toHaveCount(0)
+
+  await page.unroute('**/rest/v1/rpc/record_roll')
+  await mockRolls(page)
+  const sent = page.waitForRequest('**/rest/v1/rpc/record_roll')
+  await page.reload()
+  expect((await sent).postDataJSON().p_id).toBe(id)
+  await expect(waitingRolls(page)).toHaveCount(0)
+  expect(server.calls).toEqual([])
+  await page.reload()
+  await expect(page.getByTestId('roll-log')).toHaveAttribute('data-loaded', 'true')
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('.roll.')))).toEqual([])
+})
+
+for (const { name, onServer, expected } of [
+  { name: 'заметка без связи уходит сама', onServer: 'Было', expected: 'Было и стало' },
+  {
+    name: 'заметка с другого устройства не теряется',
+    onServer: 'Другое',
+    expected: 'Другое\n\n— Написано без связи —\nБыло и стало',
+  },
+]) {
+  test(name, async ({ asPlayer: page }) => {
+    await mockRealtime(page)
+    let content = 'Было'
+    await page.route('**/rest/v1/character_notes*', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: [{ profile_id: PLAYER_ID, content }] })
+      content = route.request().postDataJSON().content
+      return route.fulfill({ status: 201 })
+    })
+    await openTable(page)
+    const field = page.getByTestId('character-notes')
+    await expect(field).toHaveValue('Было')
+    await page.context().setOffline(true)
+    await expect(strip(page)).toBeVisible()
+    await field.fill('Было и стало')
+    await expect(page.getByTestId('character-pane').getByTestId('saved-mark')).toHaveAttribute('data-waiting', 'true')
+    content = onServer
+
+    // Another section and back: the text is kept in the browser
+    await page.getByTestId('header-characters-link').click()
+    await expect(page.getByTestId('connection-overlay')).toBeVisible()
+    await page.getByTestId('header-table-link').click()
+    await expect(page.getByTestId('connection-overlay')).toBeVisible()
+
+    await page.context().setOffline(false)
+    await expect(page.getByTestId('connection-overlay')).toHaveCount(0, RECOVERY)
+    await expect.poll(() => content, RECOVERY).toBe(expected)
+    await expect(field).toHaveValue(expected)
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('.note.')))).toEqual([])
+  })
+}
+
+test('мастер без связи не управляет столом', async ({ asMaster: page }) => {
+  await mockRealtime(page)
+  await openTable(page)
+  const step = page.getByTestId('character-stat-step').first()
+  await expect(page.getByTestId('hidden-roll-button')).toBeEnabled()
+  await page.context().setOffline(true)
+  await expect(strip(page)).toBeVisible()
+  await expect(step).toBeDisabled()
+  await expect(page.getByTestId('hidden-roll-button')).toBeDisabled()
+  await expect(page.getByTestId('roll-request-open')).toBeDisabled()
+  await expect(page.getByTestId('roll-button')).toBeEnabled()
+  await page.context().setOffline(false)
+  await expect(strip(page)).toHaveCount(0, RECOVERY)
+  await expect(page.getByTestId('hidden-roll-button')).toBeEnabled()
+})

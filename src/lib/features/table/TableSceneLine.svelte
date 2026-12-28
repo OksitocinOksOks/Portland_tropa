@@ -1,6 +1,6 @@
 <script lang="ts">
   // The scene line at the bottom of the table. The master edits it in place, everyone sees the text.
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { tableState } from '../../stores/table-state.svelte.ts'
@@ -16,7 +16,13 @@
   const line = new NoteDraft(
     (id, value) => gameTable.saveSceneLine(id, value),
     (error) => gameTable.reportError(error),
+    { isOffline: () => auth.connectionError !== null },
   )
+
+  $effect(() => {
+    void auth.reconnections
+    untrack(() => void line.flush())
+  })
 
   $effect(() => {
     line.sync(isMaster ? sceneId : null, tableState.sceneLineText)
@@ -49,6 +55,7 @@
         rows="1"
         placeholder="Напиши, что происходит в сцене"
         value={line.value}
+        readonly={auth.connectionError !== null}
         oninput={(event) => line.input(event.currentTarget.value)}
         onblur={() => void line.flush()}
         onkeydown={submitOnEnter}

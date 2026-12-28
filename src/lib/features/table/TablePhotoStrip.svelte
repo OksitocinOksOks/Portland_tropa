@@ -14,12 +14,23 @@
     // The photo the master has put on every screen; marked for the master only
     shownPhotoId: string | null
     uploading: boolean
+    offline?: boolean
     assets: TableAssetUrls
     onopen: (photoId: string) => void
     onaddphotos: (files: File[]) => void
   }
 
-  let { photos, isMaster, openPhotoId, shownPhotoId, uploading, assets, onopen, onaddphotos }: Props = $props()
+  let {
+    photos,
+    isMaster,
+    openPhotoId,
+    shownPhotoId,
+    uploading,
+    offline = false,
+    assets,
+    onopen,
+    onaddphotos,
+  }: Props = $props()
   let fileInput = $state<HTMLInputElement>()
 
   function pickFiles(event: Event) {
@@ -85,7 +96,7 @@
         <button
           type="button"
           class="photo-strip-add"
-          disabled={uploading}
+          disabled={uploading || offline}
           onclick={() => fileInput?.click()}
           data-testid="photo-add"
         >

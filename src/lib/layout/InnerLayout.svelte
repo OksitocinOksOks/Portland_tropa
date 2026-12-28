@@ -3,6 +3,7 @@
   import NewsTicker from '../ui/NewsTicker.svelte'
   import { isWindowTooSmall } from '../viewport/viewport.svelte.ts'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
+  import ConnectionStrip from './ConnectionStrip.svelte'
   import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
   import InnerHeader from './InnerHeader.svelte'
   import SmallWindowNotice from './SmallWindowNotice.svelte'
@@ -14,6 +15,7 @@
     isMaster,
     activeRoute,
     connectionLost,
+    connectionNotice,
     isReplaced = false,
     compact,
     footer,
@@ -25,6 +27,8 @@
     isMaster: boolean
     activeRoute: string
     connectionLost: boolean
+    // Lost under an open section: it stays, and this line stands over it
+    connectionNotice?: string
     // Another layout is on the screen: only the opened section stays, hidden
     isReplaced?: boolean
     // A section on a smartphone: no header and ticker, the bar of the smartphone view under it
@@ -58,6 +62,7 @@
   class:is-window-too-small={isTooSmall}
   class:is-compact={!!compact}
   class:is-replaced={isReplaced}
+  class:has-connection-notice={connectionNotice}
   inert={isReplaced}
   style:height={compact && visible.current && `${visible.current.height}px`}
   style:top={compact && visible.current && `${visible.current.top}px`}
@@ -75,6 +80,10 @@
     </div>
   {:else}
     <InnerHeader {onlogout} {profileName} {isMaster} {activeRoute} />
+  {/if}
+
+  {#if connectionNotice && !isReplaced && !isTooSmall}
+    <div class="inner-layout-notice"><ConnectionStrip text={connectionNotice} /></div>
   {/if}
 
   {#if hasFitted || compact}
@@ -118,6 +127,18 @@
     outline: none;
   }
 
+  .inner-layout-notice {
+    position: absolute;
+    z-index: 3;
+    inset: 64px 0 auto;
+  }
+
+  .inner-layout.has-connection-notice {
+    > .inner-layout-content {
+      top: 100px;
+    }
+  }
+
   /* Both: a part of the map makes itself visible, and dialogs of the section are above the page */
   .inner-layout-content.is-covered {
     visibility: hidden;
@@ -151,10 +172,12 @@
     min-height: 0;
     container: compact-view / size;
 
+    > .inner-layout-notice,
     > .inner-layout-compact-top,
     > .inner-layout-compact-bottom {
       position: relative;
       z-index: 3;
+      inset: auto;
       flex: none;
       width: 100%;
       max-width: 560px;

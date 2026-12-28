@@ -1,4 +1,5 @@
 import type { RealtimeChannel, RealtimeChannelOptions, SupabaseClient } from '@supabase/supabase-js'
+import { reportConnectionDoubt } from './connection.ts'
 import type { Database } from './database.types.ts'
 
 // The pause doubles while the server keeps closing the channel right away
@@ -39,6 +40,8 @@ export function openChannel(
     opened.subscribe((status) => {
       if (stopped || channel !== opened) return
       onStatus?.(status, opened)
+      // On a table where nothing happens this is the only sign of a lost connection
+      if (status !== 'SUBSCRIBED') reportConnectionDoubt()
       if (status === 'CLOSED') {
         channel = undefined
         if (Date.now() - openedAt > MAX_REOPEN_DELAY_MS) reopenDelay = MIN_REOPEN_DELAY_MS

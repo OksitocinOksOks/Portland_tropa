@@ -3,15 +3,18 @@
   // Rules: docs/smartphone.md
   import type { Snippet } from 'svelte'
   import { useVisibleArea } from '../viewport/visible-area.svelte.ts'
+  import ConnectionStrip from './ConnectionStrip.svelte'
   import ConnectionLostOverlay from './ConnectionLostOverlay.svelte'
 
   interface Props {
     connectionLost: boolean
+    // Lost under an open view: it stays, and this line stands over it
+    connectionNotice?: string
     onretry: () => Promise<void>
     children?: Snippet
   }
 
-  let { connectionLost, onretry, children }: Props = $props()
+  let { connectionLost, connectionNotice, onretry, children }: Props = $props()
 
   const visible = useVisibleArea()
 </script>
@@ -24,6 +27,9 @@
 >
   <div class="scene-image" aria-hidden="true"></div>
   <div class="scene-layer vignette" aria-hidden="true"></div>
+  {#if connectionNotice}
+    <div class="compact-layout-notice"><ConnectionStrip text={connectionNotice} /></div>
+  {/if}
   <div class="compact-layout-content" inert={connectionLost}>
     {@render children?.()}
   </div>
@@ -35,6 +41,8 @@
     position: fixed;
     top: 0;
     left: 0;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     height: 100dvh;
     min-height: 0;
@@ -51,9 +59,19 @@
     z-index: 3;
     width: 100%;
     max-width: 560px;
-    height: 100%;
+    min-height: 0;
+    flex: 1;
     margin: 0 auto;
     container: compact-view / size;
+  }
+
+  .compact-layout-notice {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    max-width: 560px;
+    flex: none;
+    margin: 0 auto;
   }
 
   /* «Pull to refresh» would reload the page together with a draft and a die in the air */

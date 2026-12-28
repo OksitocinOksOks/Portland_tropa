@@ -1,5 +1,6 @@
 <script lang="ts">
   // The master asks players to roll: whom and for what. Replaces the result and the log while it is open.
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
@@ -75,7 +76,7 @@
   <PrimaryButton
     size="small"
     type="submit"
-    disabled={!label || !recipients.length || sending}
+    disabled={!label || !recipients.length || sending || auth.connectionError !== null}
     data-testid="roll-request-send"
   >
     {sending ? 'Отправляем…' : 'Запросить'}

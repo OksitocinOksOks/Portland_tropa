@@ -1,4 +1,5 @@
 import { listProfiles, type ProfileId } from '../repositories/profiles.ts'
+import { onConnectionDoubt } from '../supabase/connection.ts'
 import { forgetRefreshFailure, hasStoredSession, supabase } from '../supabase/client.ts'
 import { AppError, toAppError } from '../supabase/errors.ts'
 import { openChannel } from '../supabase/realtime.ts'
@@ -13,6 +14,9 @@ let status = $state<AuthStatus>('checking')
 let profileId = $state<ProfileId | null>(null)
 let connectionError = $state<AppError | null>(null)
 let entryPending = $state(false)
+// The server has answered to this session since the page was opened
+let verified = $state(false)
+let verifying = 0
 // Grows when the connection is back. The section under the message stays with everything typed in it, and a screen
 // that does not repeat its reads by itself reads again
 let reconnections = $state(0)
@@ -35,6 +39,7 @@ function handleSignedOut() {
   entryPending = false
   clearProfile()
   connectionError = null
+  verified = false
 }
 
 function isConnectionError(error: AppError) {
@@ -48,6 +53,13 @@ function waitForConnection(error: AppError) {
   retryTimer = setTimeout(() => void verifySession(), RETRY_DELAY_MS)
 }
 
+// Something has failed on the open page. One failed request is not a lost connection yet: the server is asked first
+function checkConnection(error?: AppError) {
+  if (status !== 'signed-in' || connectionError) return
+  if (error) waitForConnection(error)
+  else if (!verifying) void verifySession()
+}
+
 export async function loadProfiles(): Promise<void> {
   setProfiles(await listProfiles(supabase))
 }
@@ -57,6 +69,13 @@ export function initAuth() {
   const { data } = supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') handleSignedOut()
   })
+  const stopListening = onConnectionDoubt(checkConnection)
+  const loseConnection = () => checkConnection(new AppError('network', 'The browser is offline'))
+  const tryConnection = () => {
+    if (connectionError) void verifySession()
+  }
+  window.addEventListener('offline', loseConnection)
+  window.addEventListener('online', tryConnection)
 
   // A saved session opens the section at once; getSession may wait for a token refresh over the network
   const hasSession = hasStoredSession()
@@ -87,6 +106,9 @@ export function initAuth() {
 
   return () => {
     clearTimeout(retryTimer)
+    window.removeEventListener('offline', loseConnection)
+    window.removeEventListener('online', tryConnection)
+    stopListening()
     data.subscription.unsubscribe()
   }
 }
@@ -95,6 +117,7 @@ export async function verifySession(): Promise<void> {
   const version = ++verificationVersion
   clearTimeout(retryTimer)
   forgetRefreshFailure()
+  verifying += 1
   try {
     const [userResult, list] = await Promise.all([supabase.auth.getUser(), listProfiles(supabase)])
     if (version !== verificationVersion) return
@@ -125,6 +148,7 @@ export async function verifySession(): Promise<void> {
     localStorage.setItem(PROFILE_STORAGE_KEY, matchedProfileId)
     if (connectionError) reconnections += 1
     connectionError = null
+    verified = true
     status = 'signed-in'
   } catch (error) {
     if (version !== verificationVersion) return
@@ -135,6 +159,8 @@ export async function verifySession(): Promise<void> {
     }
     await supabase.auth.signOut({ scope: 'local' })
     handleSignedOut()
+  } finally {
+    verifying -= 1
   }
 }
 
@@ -168,6 +194,7 @@ export async function signIn(selectedProfileId: ProfileId, password: string): Pr
   profileId = selectedProfileId
   localStorage.setItem(PROFILE_STORAGE_KEY, selectedProfileId)
   connectionError = null
+  verified = true
   entryPending = true
   status = 'signed-in'
 }
@@ -237,6 +264,10 @@ export const auth = {
   },
   get connectionError() {
     return connectionError
+  },
+  // The server has answered, and nothing has failed since then
+  get isConnected() {
+    return verified && connectionError === null
   },
   get reconnections() {
     return reconnections

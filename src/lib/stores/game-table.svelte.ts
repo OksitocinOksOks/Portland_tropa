@@ -21,7 +21,6 @@ import {
   listRecentStatChanges,
   listTableNpcs,
   loadActiveScene,
-  recordRoll,
   removeSceneNpc,
   requestRolls,
   revealHiddenRoll,
@@ -61,17 +60,20 @@ import {
 import { toAppError } from '../supabase/errors.ts'
 import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
+import { auth } from './auth.svelte.ts'
 import { createReloader as createStoreReloader, type Reloader } from './reloader.ts'
+import { rollOutbox, type OutboxRoll } from './roll-outbox.svelte.ts'
 
 const ERROR_VISIBLE_MS = 6000
+export const OFFLINE_ACTION = 'Нет связи с сервером. Это можно будет сделать, когда она вернётся.'
 const STAT_HIGHLIGHT_MS = 5000
 // A reopened table shows only the changes of the last minutes
 const OLD_STAT_CHANGE_MS = 10 * 60_000
 // supabase.removeChannel is async: a remount in the same tick would get the old, already subscribed channel back
 let channelCount = 0
 
-// A row of the roll log. Only the master ever gets hidden ones.
-export type LogRoll = TableRoll & { hidden: boolean }
+// A row of the roll log. Only the master ever gets hidden ones. A waiting one is still in this browser only.
+export type LogRoll = TableRoll & { hidden: boolean; waiting: boolean }
 
 // Where new photos go, fixed when the files are chosen: the scene may change while they are being uploaded
 export interface PhotoTarget {
@@ -89,6 +91,7 @@ let sceneData = $state<ActiveSceneData | null>(null)
 let sceneLoaded = $state(false)
 let npcs = $state<TableNpc[]>([])
 let characters = $state<TableCharacter[]>([])
+let charactersLoaded = $state(false)
 let characterNotes = $state<Map<string, string>>(new Map())
 let npcNotes = $state<Map<string, string>>(new Map())
 // Until the notes are read, an empty field would overwrite them with the first keystroke
@@ -124,17 +127,30 @@ const droppedRollIds = new Set<string>()
 // their roller must have landed (a fall takes 5 s at most, see d20-die.ts) or its copy has landed here
 const ROLL_FALL_MS = 5000
 let heldRollIds = $state<string[]>([])
-// Own rolls on their way to the database: their ids are not known yet
-let recordingRolls = 0
 const rollLog = $derived.by<LogRoll[]>(() => {
-  const shared = rolls.map((roll) => ({ ...roll, hidden: false }))
-  if (!hiddenRolls.length) return shared
-  // A roll that has just been revealed may be in both lists until the re-read
+  const shared = rolls.map((roll) => ({ ...roll, hidden: false, waiting: false }))
+  // A roll that has just been revealed or sent may be in both lists until the re-read
   const sharedIds = new Set(rolls.map((roll) => roll.id))
   const hidden = hiddenRolls
     .filter((roll) => !sharedIds.has(roll.id))
-    .map((roll) => ({ ...roll, profile_id: 'master', stat_value: null, hidden: true }))
-  return [...shared, ...hidden].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((roll) => ({ ...roll, profile_id: 'master', stat_value: null, hidden: true, waiting: false }))
+  const saved = hidden.length
+    ? [...shared, ...hidden].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    : shared
+  // On top whatever the clock of the device says: the server gives them the time when they reach it
+  const waiting = rollOutbox.waiting
+    .filter((roll) => !sharedIds.has(roll.id))
+    .map((roll) => ({
+      id: roll.id,
+      created_at: roll.createdAt,
+      profile_id: profileId ?? '',
+      value: roll.value,
+      label: roll.label?.text ?? null,
+      stat_value: null,
+      hidden: false,
+      waiting: true,
+    }))
+  return waiting.length ? [...waiting, ...saved] : saved
 })
 let readyScenes = $state<ReadyScene[]>([])
 let readyScenesLoaded = $state(false)
@@ -172,7 +188,9 @@ let errorTimer: ReturnType<typeof setTimeout> | undefined
 function createReloader<T>(read: () => Promise<T>, apply: (value: T) => void, onError?: () => void): Reloader {
   return createStoreReloader(read, apply, (error) => {
     onError?.()
-    showError(error, describeReadError(error))
+    // The strip over the table says it already
+    if (auth.connectionError && toAppError(error).kind === 'network') console.error(error)
+    else showError(error, describeReadError(error))
   })
 }
 
@@ -246,6 +264,7 @@ function applyRolls(value: TableRoll[]) {
   for (const roll of value) announcedRollIds.delete(roll.id)
   rolls = value
   rollsLoaded = true
+  for (const roll of rollOutbox.confirm(new Set(value.map((item) => item.id)))) closeRequest(roll)
   // One die at a time: a roll that comes while another die is on the table only goes to the log
   if (arrived && !throwing && !arrivedRoll) arrivedRoll = arrived
 }
@@ -260,8 +279,32 @@ function releaseRoll(id: string) {
 }
 
 function hasDropped(roll: TableRoll): boolean {
-  return droppedRollIds.has(roll.id) || (recordingRolls > 0 && roll.profile_id === profileId)
+  return droppedRollIds.has(roll.id) || rollOutbox.has(roll.id)
 }
+
+// The server has the roll: its die never falls here again, and its request is closed there too
+function closeRequest({ id, requestId }: OutboxRoll) {
+  droppedRollIds.add(id)
+  rollRequests = rollRequests.filter((request) => request.id !== requestId)
+}
+
+function reloadRolls() {
+  void reloaders.rolls.reload()
+  void reloaders.rollRequests.reload()
+}
+
+rollOutbox.listen({
+  onSent(saved, roll) {
+    closeRequest(roll)
+    addRoll(saved)
+    reloadRolls()
+  },
+  onRefused(error, roll, waited) {
+    // A roll that has waited may be long forgotten
+    showError(error, waited ? `Сервер не принял бросок, который ждал отправки: d20 → ${roll.value}.` : undefined)
+    reloadRolls()
+  },
+})
 
 function announceRoll(id: unknown) {
   // In a background tab the animation stands still and the result would wait for it
@@ -318,6 +361,11 @@ function showError(error: unknown, message = describeError(error)) {
 // Runs a write, shows its error and re-reads the affected data either way: success brings the server's
 // version, failure rolls an optimistic change back.
 async function write(action: () => Promise<void>, ...affected: Reloader[]): Promise<boolean> {
+  if (auth.connectionError) {
+    showError(auth.connectionError, OFFLINE_ACTION)
+    for (const reloader of affected) void reloader.reload()
+    return false
+  }
   let ok = true
   try {
     await action()
@@ -371,6 +419,7 @@ function openGameTable(currentProfileId: ProfileId) {
   sceneLoaded = false
   npcs = []
   characters = []
+  charactersLoaded = false
   characterNotes = new Map()
   npcNotes = new Map()
   characterNotesLoaded = false
@@ -417,7 +466,10 @@ function openGameTable(currentProfileId: ProfileId) {
       : noop,
     characters: createReloader(
       () => listTableCharacters(supabase),
-      (value) => (characters = value),
+      (value) => {
+        characters = value
+        charactersLoaded = true
+      },
     ),
     characterNotes: createReloader(
       () => listCharacterNotes(supabase),
@@ -535,6 +587,9 @@ function openGameTable(currentProfileId: ProfileId) {
     clearTimeout(errorTimer)
     clearStatHighlights()
     closeChannel()
+    // The next table starts anew
+    rollsLoaded = false
+    charactersLoaded = false
   }
 }
 
@@ -553,6 +608,10 @@ export function syncActiveScene(sceneId: string | null) {
 }
 
 export const gameTable = {
+  // The panes of the table have something to show; the scene in the centre is TableScreen's
+  get panesLoaded() {
+    return rollsLoaded && charactersLoaded
+  },
   get activeScene() {
     return sceneData
   },
@@ -594,8 +653,9 @@ export const gameTable = {
     return heldRollIds.includes(id)
   },
   releaseRoll,
+  // Without the ones already answered here
   get rollRequests() {
-    return rollRequests
+    return rollRequests.filter((request) => !rollOutbox.hasRequest(request.id))
   },
   get statChanges() {
     return statChanges
@@ -698,6 +758,7 @@ export const gameTable = {
   },
 
   async adjustPlayers(profileIds: string[], stat: StatKey, delta: 1 | -1, reason: string): Promise<boolean> {
+    if (auth.connectionError) return write(async () => {})
     characters = characters.map((character) =>
       profileIds.includes(character.profile_id)
         ? { ...character, [stat]: Math.min(10, Math.max(1, character[stat] + delta)) }
@@ -719,6 +780,16 @@ export const gameTable = {
   async saveSceneNotes(sceneId: string, content: string) {
     await saveSceneNotes(supabase, sceneId, content)
     if (sceneNotes?.sceneId === sceneId) sceneNotes = { sceneId, content }
+  },
+
+  // What the server has now: a note that has waited must not wipe out what another device has written meanwhile
+  async readNotes(kind: 'character' | 'npc', id: string): Promise<string> {
+    const notes = await (kind === 'npc' ? listNpcNotes(supabase) : listCharacterNotes(supabase))
+    return notes.get(id) ?? ''
+  },
+
+  readSceneNotes(sceneId: string): Promise<string> {
+    return getSceneNotes(supabase, sceneId)
   },
 
   async saveSceneLine(sceneId: string, text: string) {
@@ -931,22 +1002,10 @@ export const gameTable = {
     arrivedRoll = null
   },
 
+  // Resolves to false if the roll does not count. Without a connection it counts and waits in the browser.
   async recordRoll(value: number, label: RollLabel | null, requestId: string | null) {
-    recordingRolls += 1
-    const ok = await write(async () => {
-      try {
-        const roll = await recordRoll(supabase, value, label, requestId)
-        droppedRollIds.add(roll.id)
-        addRoll(roll)
-      } finally {
-        recordingRolls -= 1
-      }
-      rollRequests = rollRequests.filter((request) => request.id !== requestId)
-    })
-    // Not awaited: the die waits only for the write itself
-    void reloaders.rolls.reload()
-    void reloaders.rollRequests.reload()
-    return ok
+    const roll = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), value, label, requestId }
+    return (await rollOutbox.add(roll)) !== 'refused'
   },
 
   async recordHiddenRoll(value: number, label: RollLabel | null) {
