@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { clientFor, test, expect } from './fixtures.ts'
 import { PLAYER_ID } from './test-profiles.ts'
 
@@ -91,13 +91,35 @@ test('мастер запрашивает бросок, игрок бросае�
   await openTables(asMaster, asPlayer)
   const pill = asMaster.locator(`[data-testid="roll-request-pill"][data-profile-id="${PLAYER_ID}"]`)
 
+  async function checkLabels(select: Locator) {
+    const labels = await select.evaluate((element: HTMLSelectElement) =>
+      Array.from(element.children, (child) => child.textContent?.trim()).slice(1),
+    )
+    expect(labels).toEqual([
+      'Инициатива',
+      'Скрытность',
+      'Заметить',
+      'Обаяние',
+      'Запугивание',
+      'Самоконтроль',
+      'Атака',
+      'Защита',
+      'Удача',
+      'Своя подпись…',
+    ])
+  }
+
+  await checkLabels(asPlayer.getByTestId('roll-label-select'))
+
   async function askPlayer(option: string) {
     await asMaster.getByTestId('roll-request-open').click()
     // «Все» is on: the first press clears everyone
     await asMaster.locator('[data-testid="roll-request-recipient"][data-profile-id="all"]').click()
     await asMaster.locator(`[data-testid="roll-request-recipient"][data-profile-id="${PLAYER_ID}"]`).click()
     await expect(asMaster.getByTestId('roll-request-send')).toBeDisabled()
-    await asMaster.getByTestId('roll-request-form').getByTestId('roll-label-select').selectOption(option)
+    const select = asMaster.getByTestId('roll-request-form').getByTestId('roll-label-select')
+    await checkLabels(select)
+    await select.selectOption(option)
     await asMaster.getByTestId('roll-request-send').click()
     await expect(asMaster.getByTestId('roll-request-form')).toHaveCount(0)
     await expect(pill).toBeVisible()
@@ -105,15 +127,14 @@ test('мастер запрашивает бросок, игрок бросае�
   }
 
   try {
-    await askPlayer('stat:mental')
+    await askPlayer('text:Инициатива')
     await asPlayer.getByTestId('roll-button').click()
     await expect(asPlayer.getByTestId('roll-request')).toHaveCount(0)
     await expect(pill).toHaveCount(0)
-    // «Менталка 6»: the stat stands with its value
-    await expect(topRoll(asMaster).getByTestId('roll-log-label')).toHaveText(/ \d+$/)
+    await expect(topRoll(asMaster).getByTestId('roll-log-label')).toHaveText('Инициатива')
     await expect(topRoll(asMaster)).toHaveAttribute('data-profile-id', PLAYER_ID)
 
-    await askPlayer('stat:sleep')
+    await askPlayer('text:Удача')
     await pill.getByTestId('roll-request-cancel').click()
     await expect(asPlayer.getByTestId('roll-request')).toHaveCount(0)
   } finally {

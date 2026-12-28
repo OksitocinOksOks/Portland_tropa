@@ -53,7 +53,7 @@ test('A label chosen before a cancelled request does not go with the next roll',
     return route.fulfill({ json: roll('r1', PLAYER_ID) })
   })
   await openTable(page)
-  await page.getByTestId('roll-label-select').selectOption('stat:mental')
+  await page.getByTestId('roll-label-select').selectOption('text:Самоконтроль')
 
   open = [request('q1', PLAYER_ID)]
   await expect(async () => {
@@ -109,32 +109,32 @@ test('The own die does not fall again after leaving the table before the answer'
   const realtime = await mockRealtime(page)
   let rolls = [] as object[]
   const answer = createGate()
-  let isSent = false
+  let id = ''
   await page.route('**/rest/v1/rolls*', (route) => route.fulfill({ json: rolls }))
   await page.route('**/rest/v1/rpc/record_roll', async (route) => {
-    isSent = true
+    id = route.request().postDataJSON().p_id
     await answer.opened
-    await route.fulfill({ json: roll('own', PLAYER_ID) })
+    await route.fulfill({ json: roll(id, PLAYER_ID) })
   })
   await openTable(page)
   await page.getByTestId('roll-button').click()
-  await expect.poll(() => isSent).toBe(true)
+  await expect.poll(() => id).toBeTruthy()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await leaveAndComeBack(page)
 
-  rolls = [roll('own', PLAYER_ID)]
+  rolls = [roll(id, PLAYER_ID)]
   let hasFallen = false
   // The event is repeated until the new channel is listening. While a die falls, its roll is not in the log
   await expect
     .poll(async () => {
-      realtime.insert('rolls', { id: 'own' })
+      realtime.insert('rolls', { id })
       hasFallen ||= (await page.getByTestId('die-layer').count()) > 0
-      return logRow(page, 'own').count()
+      return logRow(page, id).count()
     })
     .toBe(1)
   expect(hasFallen).toBe(false)
   answer.open()
-  await expect(logRow(page, 'own')).toHaveCount(1)
+  await expect(logRow(page, id)).toHaveCount(1)
 })
 
 test('The own roll is sent before its die lands, and the log keeps the result until then', async ({
@@ -144,7 +144,7 @@ test('The own roll is sent before its die lands, and the log keeps the result un
   let rolls = [roll('r0', PLAYER_ID, 3)]
   await page.route('**/rest/v1/rolls*', (route) => route.fulfill({ json: rolls }))
   await page.route('**/rest/v1/rpc/record_roll', (route) => {
-    rolls = [roll('own', PLAYER_ID, route.request().postDataJSON().p_value), ...rolls]
+    rolls = [roll(route.request().postDataJSON().p_id, PLAYER_ID, route.request().postDataJSON().p_value), ...rolls]
     return route.fulfill({ json: rolls[0] })
   })
   await openTable(page)
@@ -152,27 +152,30 @@ test('The own roll is sent before its die lands, and the log keeps the result un
   const reread = page.waitForResponse((item) => rolls.length > 1 && item.url().includes('/rest/v1/rolls'))
   await page.getByTestId('roll-button').click()
   await reread
+  const { id } = rolls[0]
   // The event and the re-read bring the roll while its die is in the air
-  realtime.insert('rolls', { id: 'own' })
+  realtime.insert('rolls', { id })
   const die = page.getByTestId('die-layer')
   await expect(die).toHaveAttribute('data-own', 'true')
   await expect(die).not.toHaveAttribute('data-die-value')
-  await expect(logRow(page, 'own')).toHaveCount(0)
+  await expect(logRow(page, id)).toHaveCount(0)
   await expect(page.getByTestId('roll-result-value')).toHaveCount(0)
 
   await expect(die).toHaveAttribute('data-die-value', String(rolls[0].value), { timeout: 20_000 })
-  await expect(logRow(page, 'own')).toBeVisible()
+  await expect(logRow(page, id)).toBeVisible()
   await expect(page.getByTestId('roll-result-value')).toHaveText(String(rolls[0].value))
   await expect(die).toHaveCount(0)
 })
 
-test('A roll that was not saved takes its die away, and the request waits for another one', async ({
+test('A roll that the server refuses takes its die away, and the request waits for another one', async ({
   asPlayer: page,
 }) => {
   await mockRealtime(page)
   await page.route('**/rest/v1/rolls*', (route) => route.fulfill({ json: [] }))
   await page.route('**/rest/v1/roll_requests*', (route) => route.fulfill({ json: [request('q1', PLAYER_ID)] }))
-  await page.route('**/rest/v1/rpc/record_roll', (route) => route.abort())
+  await page.route('**/rest/v1/rpc/record_roll', (route) =>
+    route.fulfill({ status: 400, json: { code: '22023', message: 'Refused' } }),
+  )
   await openTable(page)
   const sent = page.waitForRequest('**/rest/v1/rpc/record_roll')
   await page.getByTestId('roll-request').getByTestId('roll-request-roll').click()
@@ -265,7 +268,7 @@ test('The request form closes without taking the focus from another field', asyn
   await openTable(page)
   await page.getByTestId('roll-request-open').click()
   const form = page.getByTestId('roll-request-form')
-  await form.getByTestId('roll-label-select').selectOption('stat:mental')
+  await form.getByTestId('roll-label-select').selectOption('text:Самоконтроль')
   await form.getByTestId('roll-request-send').click()
 
   const reason = page.getByTestId('character-stat-reason')

@@ -6,6 +6,8 @@
   import { initPhone, phone } from './lib/stores/phone.svelte.ts'
   import { initPresence } from './lib/stores/presence.svelte.ts'
   import { profiles } from './lib/stores/profiles.svelte.ts'
+  import { tableState } from './lib/stores/table-state.svelte.ts'
+  import { rollOutbox } from './lib/stores/roll-outbox.svelte.ts'
   import { initRouter, router } from './lib/router/router.svelte.ts'
   import { isWindowTooSmall } from './lib/viewport/viewport.svelte.ts'
   import AboutScreen from './lib/features/about/AboutScreen.svelte'
@@ -28,8 +30,6 @@
   import { disposePlayerNotes } from './lib/features/table/player-notes.ts'
   import TableScreen from './lib/features/table/TableScreen.svelte'
   import TableSceneLine from './lib/features/table/TableSceneLine.svelte'
-
-  let sectionVersion = $state(0)
 
   onMount(() => {
     const unsubscribeAuth = initAuth()
@@ -64,16 +64,6 @@
         stopPresence()
         stopProfileList()
       }
-    })
-  })
-
-  const phoneAvailable = $derived(!isWindowTooSmall() && auth.connectionError === null)
-  $effect(() => {
-    void router.route
-    void phoneAvailable
-    untrack(() => {
-      phone.close()
-      handouts.closeViewer()
     })
   })
 
@@ -129,6 +119,47 @@
     return disposePlayerNotes
   })
 
+  // A lost connection leaves the section open with everything that has been read: a strip says what works
+  const isConnectionLost = $derived(auth.connectionError !== null)
+  const connectionNotice = $derived.by(() => {
+    if (!isConnectionLost) return undefined
+    const isTable = router.route === 'table' && compactProfileId !== 'master'
+    if (!isTable || (compactPlayerId && compactNav.tab !== 'roll'))
+      return 'Что загрузилось, можно читать. Сохранить и отправить получится, когда связь вернётся.'
+    // Nothing of the table has been read since the page was opened
+    if (compactPlayerId || !tableState.loaded)
+      return 'Кубик работает, бросок отправится сам. Остальное заработает, когда связь вернётся.'
+    return 'Кубик и заметки работают и отправятся сами. Сцена, карта и телефон включатся вместе со связью.'
+  })
+
+  // Rolls wait for the connection in the browser, whatever section is open
+  $effect(() => {
+    const id = presentProfileId
+    void auth.reconnections
+    if (!id) return
+    untrack(() => {
+      rollOutbox.open(id)
+      void rollOutbox.sendAll()
+    })
+  })
+  $effect(() => {
+    if (isConnectionLost) untrack(rollOutbox.holdAll)
+  })
+  // What was missed is read at once, before the channels come back
+  $effect(() => {
+    if (auth.reconnections) untrack(() => gameTable.refresh())
+  })
+
+  const phoneAvailable = $derived(!isWindowTooSmall())
+  $effect(() => {
+    void router.route
+    void phoneAvailable
+    untrack(() => {
+      phone.close()
+      handouts.closeViewer()
+    })
+  })
+
   // While the screen of a smartphone is off, events do not arrive
   function refreshWhenVisible() {
     if (!compactProfileId || document.visibilityState !== 'visible') return
@@ -146,10 +177,6 @@
   }
 
   const isSceneEditor = $derived(router.route === 'scene-editor' && auth.profileId === 'master')
-  async function retrySession() {
-    await auth.verifySession()
-    if (!auth.connectionError && auth.status === 'signed-in') sectionVersion += 1
-  }
 </script>
 
 <svelte:document onvisibilitychange={refreshWhenVisible} />
@@ -165,8 +192,8 @@
   <LoginScreen />
 {:else}
   {#if compactProfileId && !compactSection}
-    <CompactLayout connectionLost={auth.connectionError !== null} onretry={retrySession}>
-      {#key `${compactProfileId}-${sectionVersion}`}
+    <CompactLayout {connectionNotice}>
+      {#key compactProfileId}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
         {:else}
@@ -183,12 +210,11 @@
     profileName={auth.profileId ? profiles.nameOf(auth.profileId) || undefined : undefined}
     isMaster={auth.profileId === 'master'}
     activeRoute={router.route}
-    connectionLost={auth.connectionError !== null}
+    {connectionNotice}
     onlogout={logout}
-    onretry={retrySession}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
-    {#key `${router.route}-${sectionVersion}`}
+    {#key router.route}
       {#if router.route === 'table'}
         <TableScreen />
       {:else if router.route === 'materials' && auth.profileId}

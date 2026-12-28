@@ -1,6 +1,6 @@
 <script lang="ts">
   // The scene line at the bottom of the table. The master edits it in place, everyone sees the text.
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { tableState } from '../../stores/table-state.svelte.ts'
@@ -16,7 +16,13 @@
   const line = new NoteDraft(
     (id, value) => gameTable.saveSceneLine(id, value),
     (error) => gameTable.reportError(error),
+    { canSend: () => auth.canSendAs('master') },
   )
+
+  $effect(() => {
+    void auth.reconnections
+    untrack(() => void line.flush())
+  })
 
   $effect(() => {
     line.sync(isMaster ? sceneId : null, tableState.sceneLineText)
@@ -35,7 +41,9 @@
 
 <div class="scene-line" role="region" aria-label="Текст сцены" data-testid="scene-line">
   <span class="scene-line-tag"><b aria-hidden="true"></b>Сцена</span>
-  {#if !sceneId}
+  {#if !tableState.loaded && auth.connectionError}
+    <p class="scene-line-text is-muted">Текст сцены загрузится, когда связь вернётся.</p>
+  {:else if !sceneId}
     <p class="scene-line-text is-muted">
       {isMaster ? 'Сцена не запущена. Текст сцены появится после запуска.' : 'Мастер готовит сцену…'}
     </p>
@@ -49,6 +57,7 @@
         rows="1"
         placeholder="Напиши, что происходит в сцене"
         value={line.value}
+        readonly={auth.connectionError !== null}
         oninput={(event) => line.input(event.currentTarget.value)}
         onblur={() => void line.flush()}
         onkeydown={submitOnEnter}

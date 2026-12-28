@@ -1,6 +1,7 @@
 // One list of «Материалы» that keeps itself fresh: locations, articles or rules (docs/materials.md, «Синхронизация»).
 // Every change of what players may see gives the same signal without details, and the list is read again.
 import { supabase } from '../supabase/client.ts'
+import { openChannel } from '../supabase/realtime.ts'
 import { createReloader, type Reloader } from './reloader.ts'
 
 // supabase.removeChannel is async: see game-table.svelte.ts
@@ -12,12 +13,11 @@ export class MaterialsFeed<T> {
   failed = $state(false)
   #reloader: Reloader
   #latestRead: Promise<void> = Promise.resolve()
-  #stopped = false
   // Tables whose own events matter as well
   #tables: string[]
-  #channel = supabase.channel(`questroom-materials-${++channelCount}`)
 
-  constructor(read: () => Promise<T>, tables: string[] = []) {
+  // keepAs: see createReloader
+  constructor(read: () => Promise<T>, keepAs: string, tables: string[] = []) {
     this.#tables = tables
     this.#reloader = createReloader(
       read,
@@ -29,6 +29,7 @@ export class MaterialsFeed<T> {
         console.error(error)
         this.failed = true
       },
+      () => keepAs,
     )
   }
 
@@ -36,23 +37,20 @@ export class MaterialsFeed<T> {
   start(): () => void {
     const refresh = () => void this.#read()
     refresh()
-    for (const table of ['materials_refresh', ...this.#tables])
-      this.#channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table }, refresh)
-    this.#channel
-      // The server starts to listen to the table later than SUBSCRIBED: read once more when it does,
-      // and after every reconnect
-      .on('system', {}, (payload: { extension?: string; status?: string }) => {
-        if (payload.extension === 'postgres_changes' && payload.status === 'ok') refresh()
-      })
-    const subscribe = () => {
-      if (!this.#stopped) this.#channel.subscribe()
-    }
-    // A channel opened without a token is a guest's and stays silent (docs/architecture.md)
-    supabase.realtime.setAuth().then(subscribe, subscribe)
+    const closeChannel = openChannel(supabase, `questroom-materials-${++channelCount}`, {
+      listen: (channel) => {
+        for (const table of ['materials_refresh', ...this.#tables])
+          channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table }, refresh)
+        // The server starts to listen to the table later than SUBSCRIBED: read once more when it does,
+        // and after every reconnect
+        channel.on('system', {}, (payload: { extension?: string; status?: string }) => {
+          if (payload.extension === 'postgres_changes' && payload.status === 'ok') refresh()
+        })
+      },
+    })
     return () => {
-      this.#stopped = true
       this.#reloader.dispose()
-      void supabase.removeChannel(this.#channel)
+      closeChannel()
     }
   }
 

@@ -3,6 +3,7 @@ import type { Page, WebSocketRoute } from '@playwright/test'
 // Realtime for one page: every channel joins at once, and the test sends table events itself.
 // Call it before the page opens. Requests to the tables are mocked separately.
 export async function mockRealtime(page: Page) {
+  const closers: (() => void)[] = []
   const emitters: ((table: string, record: Record<string, unknown>, type: string) => void)[] = []
 
   function serve(socket: WebSocketRoute) {
@@ -28,6 +29,7 @@ export async function mockRealtime(page: Page) {
         (item: object, index: number) => ({ ...item, id: index + 1 }),
       )
       push('phx_reply', { status: 'ok', response: { postgres_changes: bindings } }, ref)
+      closers.push(() => push('phx_close', {}))
       emitters.push((table, record, type) => {
         const ids = bindings.filter((binding) => binding.table === table).map(({ id }) => id)
         if (!ids.length) return
@@ -51,6 +53,11 @@ export async function mockRealtime(page: Page) {
   return {
     insert(table: string, record: Record<string, unknown>) {
       for (const emit of emitters) emit(table, record, 'INSERT')
+    },
+    // The server closes every channel, as it does when their token has expired
+    closeChannels() {
+      emitters.length = 0
+      for (const close of closers.splice(0)) close()
     },
     update(table: string, record: Record<string, unknown>) {
       for (const emit of emitters) emit(table, record, 'UPDATE')

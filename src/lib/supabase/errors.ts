@@ -1,4 +1,4 @@
-import { isAuthRetryableFetchError } from '@supabase/supabase-js'
+import { isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js'
 
 // What went wrong, in terms the screens act on. Rules: docs/architecture.md
 export type AppErrorKind =
@@ -38,6 +38,30 @@ export function toAppError(error: unknown, status?: number): AppError {
   if (httpStatus === 0 || (httpStatus !== undefined && httpStatus >= 500)) return make('network')
   if (httpStatus !== undefined && httpStatus >= 400) return make('server')
   return make('unknown')
+}
+
+const SESSION_OVER_CODES = new Set([
+  'bad_jwt',
+  'refresh_token_already_used',
+  'refresh_token_not_found',
+  'session_expired',
+  'session_not_found',
+  'user_banned',
+  'user_not_found',
+])
+
+// Auth itself says that the session has ended. A bare 401 or 403 may come from something between the site and the
+// server, and a 429 says nothing about the session
+export function isSessionOver(error: unknown): boolean {
+  if (isAuthSessionMissingError(error)) return true
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+  return typeof code === 'string' && SESSION_OVER_CODES.has(code)
+}
+
+// Postgres 23503: the record that the row belongs to has been deleted
+export function isRecordGone(error: unknown): boolean {
+  const cause = error instanceof AppError ? error.cause : error
+  return typeof cause === 'object' && cause !== null && (cause as { code?: unknown }).code === '23503'
 }
 
 // The server answered that it did not write. Without an answer the write may have happened: do not undo its other half.

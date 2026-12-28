@@ -5,6 +5,7 @@
   import type { TableMap } from '../../repositories/game-table.ts'
   import type { MapPoint, TokenOwner } from '../../repositories/table-map.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import { ownerKey, tableMap } from '../../stores/table-map.svelte.ts'
@@ -152,7 +153,9 @@
   $effect(() => {
     if (!canPlaceInAmbush && !people.some((person) => unconfirmedAmbushes.has(person.key))) placeInAmbush = false
   })
-  const canMove = (person: Person) => isMaster || person.own
+  const offline = $derived(auth.connectionError !== null)
+  const canMove = (person: Person) => !offline && (isMaster || person.own)
+  const canPoint = $derived(!hiddenFromPlayers && !offline)
 
   // «Look here» from the master moves the view, from a player it waits at the edge
   const seenPointIds = new Set<string>()
@@ -168,7 +171,7 @@
   })
 
   $effect(() => {
-    if (hiddenFromPlayers) pointing = false
+    if (!canPoint) pointing = false
   })
 
   // Its element is gone while the token was in the air: the NPC left the table, or somebody else placed or removed
@@ -220,7 +223,7 @@
   function pointAt(left: number, top: number) {
     pointing = false
     const point = view.toMap(left, top)
-    if (view.ready && !hiddenFromPlayers && isOnMap(point)) void tableMap.point(point)
+    if (view.ready && canPoint && isOnMap(point)) void tableMap.point(point)
   }
 
   function pressSurface(event: PointerEvent) {
@@ -234,7 +237,7 @@
       return
     }
     pressStart = { x: event.clientX, y: event.clientY }
-    if (pointing || hiddenFromPlayers) return
+    if (pointing || !canPoint) return
     const { left, top } = toLocal(event)
     holdTimer = setTimeout(() => {
       pressStart = null
@@ -516,7 +519,7 @@
   </p>
 
   <div class="table-map-controls">
-    {#if selected}
+    {#if selected && !offline}
       <div class="table-map-selected" role="group" aria-label="Фишка: {selected.name}" data-testid="map-token-actions">
         <span>{selected.name}</span>
         {#if selected.kind === 'npc'}
@@ -571,12 +574,12 @@
               : 'Указать место всем'}
           tone={pointing ? 'primary' : 'default'}
           aria-pressed={pointing}
-          disabled={hiddenFromPlayers}
+          disabled={!canPoint}
           data-testid="map-point-toggle"
           onclick={togglePointing}
         />
       </div>
-      {#if missing.length && view.ready}
+      {#if missing.length && view.ready && !offline}
         <div class="table-map-tray" data-testid="map-tray" bind:this={tray}>
           <FieldLabel as="p"><span>{isMaster ? 'Не на карте' : 'Поставь свою фишку'}</span></FieldLabel>
           {#if canPlaceInAmbush}

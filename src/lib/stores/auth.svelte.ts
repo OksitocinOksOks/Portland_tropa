@@ -1,7 +1,10 @@
 import { listProfiles, type ProfileId } from '../repositories/profiles.ts'
-import { AUTH_STORAGE_KEY, supabase } from '../supabase/client.ts'
-import { AppError, toAppError } from '../supabase/errors.ts'
+import { onConnectionDoubt } from '../supabase/connection.ts'
+import { forgetRefreshFailure, hasStoredSession, supabase } from '../supabase/client.ts'
+import { AppError, isSessionOver, toAppError } from '../supabase/errors.ts'
+import { openChannel } from '../supabase/realtime.ts'
 import { profiles, setProfiles } from './profiles.svelte.ts'
+import { forgetLastRead } from './last-read.ts'
 import { createReloader } from './reloader.ts'
 
 export type AuthStatus = 'checking' | 'signed-out' | 'signed-in'
@@ -12,7 +15,16 @@ let status = $state<AuthStatus>('checking')
 let profileId = $state<ProfileId | null>(null)
 let connectionError = $state<AppError | null>(null)
 let entryPending = $state(false)
+// The server has answered to this session since the page was opened
+let verified = $state(false)
+let verifying = 0
+// Grows when the connection is back. The section under the message stays with everything typed in it, and a screen
+// that does not repeat its reads by itself reads again
+let reconnections = $state(0)
 let verificationVersion = 0
+// ponytail: fixed delay, no backoff, as in reloader.ts
+const RETRY_DELAY_MS = 5000
+let retryTimer: ReturnType<typeof setTimeout> | undefined
 // supabase.removeChannel is async: see game-table.svelte.ts
 let channelCount = 0
 
@@ -23,14 +35,31 @@ function clearProfile() {
 
 function handleSignedOut() {
   verificationVersion += 1
+  clearTimeout(retryTimer)
   status = 'signed-out'
   entryPending = false
+  forgetLastRead()
   clearProfile()
   connectionError = null
+  verified = false
 }
 
 function isConnectionError(error: AppError) {
   return error.kind === 'network' || error.kind === 'server'
+}
+
+// The section stays open under the strip «Нет связи» and works by itself when the server answers again
+function waitForConnection(error: AppError) {
+  connectionError = error
+  clearTimeout(retryTimer)
+  retryTimer = setTimeout(() => void verifySession(), RETRY_DELAY_MS)
+}
+
+// Something has failed on the open page. One failed request is not a lost connection yet: the server is asked first
+function checkConnection(error?: AppError) {
+  if (status !== 'signed-in' || connectionError) return
+  if (error) waitForConnection(error)
+  else if (!verifying) void verify(false)
 }
 
 export async function loadProfiles(): Promise<void> {
@@ -42,11 +71,18 @@ export function initAuth() {
   const { data } = supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') handleSignedOut()
   })
+  const stopListening = onConnectionDoubt(checkConnection, () => connectionError !== null)
+  const loseConnection = () => checkConnection(new AppError('network', 'The browser is offline'))
+  const tryConnection = () => {
+    if (connectionError) void verifySession()
+  }
+  window.addEventListener('offline', loseConnection)
+  window.addEventListener('online', tryConnection)
 
   // A saved session opens the section at once; getSession may wait for a token refresh over the network
-  const hasStoredSession = localStorage.getItem(AUTH_STORAGE_KEY) !== null
-  status = hasStoredSession ? 'signed-in' : 'checking'
-  profileId = hasStoredSession ? localStorage.getItem(PROFILE_STORAGE_KEY) : null
+  const hasSession = hasStoredSession()
+  status = hasSession ? 'signed-in' : 'checking'
+  profileId = hasSession ? localStorage.getItem(PROFILE_STORAGE_KEY) : null
 
   void (async () => {
     try {
@@ -56,7 +92,7 @@ export function initAuth() {
         // the refresh could not reach the server: the session stays in storage
         if (isConnectionError(appError)) {
           status = 'signed-in'
-          connectionError = appError
+          waitForConnection(appError)
         } else handleSignedOut()
         return
       }
@@ -70,51 +106,75 @@ export function initAuth() {
     }
   })()
 
-  return () => data.subscription.unsubscribe()
+  return () => {
+    clearTimeout(retryTimer)
+    window.removeEventListener('offline', loseConnection)
+    window.removeEventListener('online', tryConnection)
+    stopListening()
+    data.subscription.unsubscribe()
+  }
 }
 
-export async function verifySession(): Promise<void> {
+export function verifySession(): Promise<void> {
+  return verify(true)
+}
+
+// A check after a failed request leaves the list as it is: the sections that follow the list would read again, fail
+// again and start the next check, in a loop
+async function verify(updatesProfiles: boolean): Promise<void> {
   const version = ++verificationVersion
+  clearTimeout(retryTimer)
+  forgetRefreshFailure()
+  verifying += 1
   try {
-    const [userResult, list] = await Promise.all([supabase.auth.getUser(), listProfiles(supabase)])
+    const user = supabase.auth.getUser()
+    // While the connection is lost, one attempt is one request: the list is read only after an answer
+    if (connectionError) {
+      const { error } = await user
+      if (version !== verificationVersion) return
+      if (error && !isSessionOver(error)) throw error
+    }
+    const [userResult, listResult] = await Promise.all([
+      user,
+      listProfiles(supabase).then(
+        (list) => ({ list, error: null }),
+        (error: unknown) => ({ list: null, error }),
+      ),
+    ])
     if (version !== verificationVersion) return
-    setProfiles(list)
-
-    if (userResult.error || !userResult.data.user?.email) {
-      if (userResult.error) {
-        const appError = toAppError(userResult.error)
-        if (isConnectionError(appError)) {
-          connectionError = appError
-          return
-        }
-      }
-      await supabase.auth.signOut({ scope: 'local' })
-      handleSignedOut()
-      return
+    if (userResult.error) {
+      if (isSessionOver(userResult.error)) return await endSession()
+      throw userResult.error
     }
+    if (!listResult.list) throw listResult.error
+    const { list } = listResult
+    if (updatesProfiles) setProfiles(list)
 
-    const email = userResult.data.user.email.toLowerCase()
+    const email = userResult.data.user.email?.toLowerCase()
     const matchedProfileId = list.find((profile) => profile.email === email && !profile.isArchived)?.id
-    if (!matchedProfileId) {
-      await supabase.auth.signOut({ scope: 'local' })
-      handleSignedOut()
-      return
-    }
+    if (!matchedProfileId) return await endSession()
 
+    if (profileId && profileId !== matchedProfileId) forgetLastRead()
     profileId = matchedProfileId
     localStorage.setItem(PROFILE_STORAGE_KEY, matchedProfileId)
+    if (connectionError) reconnections += 1
     connectionError = null
+    verified = true
     status = 'signed-in'
   } catch (error) {
     if (version !== verificationVersion) return
     const appError = toAppError(error)
-    if (isConnectionError(appError)) {
-      connectionError = appError
-      return
-    }
-    await supabase.auth.signOut({ scope: 'local' })
-    handleSignedOut()
+    // The answer says nothing about the session. A page that works goes on: its next failure asks again
+    if (!updatesProfiles && !isConnectionError(appError)) console.error(error)
+    else waitForConnection(appError)
+  } finally {
+    verifying -= 1
   }
+}
+
+async function endSession() {
+  await supabase.auth.signOut({ scope: 'local' })
+  handleSignedOut()
 }
 
 export async function signIn(selectedProfileId: ProfileId, password: string): Promise<void> {
@@ -143,9 +203,11 @@ export async function signIn(selectedProfileId: ProfileId, password: string): Pr
   }
 
   verificationVersion += 1
+  clearTimeout(retryTimer)
   profileId = selectedProfileId
   localStorage.setItem(PROFILE_STORAGE_KEY, selectedProfileId)
   connectionError = null
+  verified = true
   entryPending = true
   status = 'signed-in'
 }
@@ -153,7 +215,7 @@ export async function signIn(selectedProfileId: ProfileId, password: string): Pr
 // The server ends the sessions of a player who got a new password. supabase-js drops a session that is gone.
 async function checkSessionExists() {
   const { error } = await supabase.auth.getUser()
-  if (error && !isConnectionError(toAppError(error))) await signOut()
+  if (error && isSessionOver(error)) await signOut()
 }
 
 // The list changes for everyone at once; a player who is no longer in it goes to the login screen
@@ -168,25 +230,20 @@ export function initProfileList(currentProfileId: ProfileId): () => void {
     console.error,
   )
   const reload = () => void reloader.reload()
-  const channel = supabase
-    .channel(`questroom-profile-list-${++channelCount}`)
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profile_list_refresh' }, reload)
-    // The server starts to listen to the table later than SUBSCRIBED: read once more when it does,
-    // and after every reconnect
-    .on('system', {}, (payload: { extension?: string; status?: string }) => {
-      if (payload.extension === 'postgres_changes' && payload.status === 'ok') reload()
-    })
-  let stopped = false
-  const subscribe = () => {
-    if (!stopped) channel.subscribe()
-  }
-  // A channel opened without a token is a guest's and stays silent (docs/architecture.md)
-  supabase.realtime.setAuth().then(subscribe, subscribe)
+  const closeChannel = openChannel(supabase, `questroom-profile-list-${++channelCount}`, {
+    listen: (channel) =>
+      channel
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profile_list_refresh' }, reload)
+        // The server starts to listen to the table later than SUBSCRIBED: read once more when it does,
+        // and after every reconnect
+        .on('system', {}, (payload: { extension?: string; status?: string }) => {
+          if (payload.extension === 'postgres_changes' && payload.status === 'ok') reload()
+        }),
+  })
 
   return () => {
-    stopped = true
     reloader.dispose()
-    void supabase.removeChannel(channel)
+    closeChannel()
   }
 }
 
@@ -196,6 +253,7 @@ export function completeSignInTransition() {
 
 export async function signOut(): Promise<void> {
   verificationVersion += 1
+  clearTimeout(retryTimer)
   entryPending = false
   const { error } = await supabase.auth.signOut({ scope: 'local' })
   handleSignedOut()
@@ -219,6 +277,17 @@ export const auth = {
   },
   get connectionError() {
     return connectionError
+  },
+  // The server has answered, and nothing has failed since then
+  get isConnected() {
+    return verified && connectionError === null
+  },
+  // Something that has waited may be sent: its author is signed in, and the connection is there
+  canSendAs(id: ProfileId) {
+    return profileId === id && connectionError === null
+  },
+  get reconnections() {
+    return reconnections
   },
   get entryPending() {
     return entryPending

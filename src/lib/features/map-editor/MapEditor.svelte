@@ -6,6 +6,8 @@
   import { supabase } from '../../supabase/client.ts'
   import type { Json } from '../../supabase/database.types.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
+  import { auth } from '../../stores/auth.svelte.ts'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import CornerLoader from '../../ui/CornerLoader.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
@@ -154,6 +156,14 @@
     setTimeout(() => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     })
+  })
+
+  // The connection is back
+  $effect(() => {
+    if (auth.reconnections)
+      untrack(() => {
+        if (status === 'failed') void load()
+      })
   })
 
   async function load() {
@@ -597,7 +607,11 @@
     <div class="map-editor-state">
       <NoticeBox data-testid="map-editor-load-error">
         Карта не загрузилась.
-        {#snippet actions()}<SecondaryButton onclick={() => void load()}>Повторить</SecondaryButton>{/snippet}
+        {#snippet actions()}{#if auth.connectionError}<ConnectionWait />{:else}<SecondaryButton
+              onclick={() => void load()}
+            >
+              Повторить
+            </SecondaryButton>{/if}{/snippet}
       </NoticeBox>
     </div>
   {:else}
