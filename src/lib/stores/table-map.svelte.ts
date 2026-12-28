@@ -11,6 +11,7 @@ import {
   type TokenOwner,
 } from '../repositories/table-map.ts'
 import { supabase } from '../supabase/client.ts'
+import { openChannel } from '../supabase/realtime.ts'
 import { gameTable } from './game-table.svelte.ts'
 import { createReloader, type Reloader } from './reloader.ts'
 
@@ -52,8 +53,6 @@ const earlyPoints = new Map<ProfileId, { point: PointedPlace; receivedAt: number
 const sentPointIds = new Set<string>()
 // One at a time, so that everybody sees the last one last
 let pointQueue: Promise<void> = Promise.resolve()
-// The channel of points has a fixed name, and until the old one is gone Supabase would hand it out again
-let pointChannelRemoval: Promise<unknown> = Promise.resolve()
 
 const noop: Reloader = { reload: async () => {}, dispose: () => {} }
 let reloader = noop
@@ -119,41 +118,28 @@ export function initTableMap(currentProfileId: ProfileId) {
 
   // An ambush, a hidden map and an NPC taken off the table change what is visible without an event of the token.
   // All of them update the scene.
-  let channel = supabase.channel(`questroom-map-tokens-${++channelCount}`)
-  for (const table of ['map_tokens', 'scenes'] as const) {
-    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, reload)
-  }
-  let pointChannel: ReturnType<typeof supabase.channel> | undefined
-  let stopped = false
-  const subscribe = () => {
-    if (stopped) return
-    channel.subscribe((status) => {
+  const closeTokens = openChannel(supabase, `questroom-map-tokens-${++channelCount}`, {
+    listen: (channel) => {
+      for (const table of ['map_tokens', 'scenes'] as const) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, reload)
+      }
+    },
+    onStatus: (status) => {
       if (status === 'SUBSCRIBED') reload()
-    })
-  }
-  const subscribeToPoints = async () => {
-    await pointChannelRemoval
-    if (stopped) return
-    // Private: only the database writes to it, see point_at_map
-    pointChannel = supabase
-      .channel('questroom-table-map', { config: { private: true } })
-      .on('broadcast', { event: 'point' }, ({ payload }) => receivePoint(payload))
-    pointChannel.subscribe()
-  }
-  // A channel joined before the socket has the session token is a guest's
-  const join = () => {
-    subscribe()
-    void subscribeToPoints()
-  }
-  supabase.realtime.setAuth().then(join, join)
+    },
+  })
+  // Private: only the database writes to it, see point_at_map
+  const closePoints = openChannel(supabase, 'questroom-table-map', {
+    params: { config: { private: true } },
+    listen: (channel) => channel.on('broadcast', { event: 'point' }, ({ payload }) => receivePoint(payload)),
+  })
 
   return () => {
-    stopped = true
     tokenReloader.dispose()
     for (const timer of pointTimers) clearTimeout(timer)
     pointTimers.clear()
-    void supabase.removeChannel(channel)
-    if (pointChannel) pointChannelRemoval = supabase.removeChannel(pointChannel).catch(() => {})
+    closeTokens()
+    closePoints()
   }
 }
 

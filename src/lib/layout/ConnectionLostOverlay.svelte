@@ -20,7 +20,7 @@
 <div class="connection-overlay" role="alert" data-testid="connection-overlay">
   <DialogPanel err>
     <h2 class="dialog-title">Нет связи с сервером</h2>
-    <p class="dialog-text">Проверь интернет и попробуй ещё раз.</p>
+    <p class="dialog-text">Проверь интернет. Когда связь вернётся, сайт продолжит сам.</p>
     <PrimaryButton size="medium" loading={retrying} disabled={retrying} onclick={retryConnection}>
       <span>Повторить</span><Icon name="retry" />
     </PrimaryButton>

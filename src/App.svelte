@@ -28,8 +28,6 @@
   import TableScreen from './lib/features/table/TableScreen.svelte'
   import TableSceneLine from './lib/features/table/TableSceneLine.svelte'
 
-  let sectionVersion = $state(0)
-
   onMount(() => {
     const unsubscribeAuth = initAuth()
     const unsubscribeRouter = initRouter({
@@ -144,10 +142,6 @@
   }
 
   const isSceneEditor = $derived(router.route === 'scene-editor' && auth.profileId === 'master')
-  async function retrySession() {
-    await auth.verifySession()
-    if (!auth.connectionError && auth.status === 'signed-in') sectionVersion += 1
-  }
 </script>
 
 <svelte:document onvisibilitychange={refreshWhenVisible} />
@@ -163,8 +157,8 @@
   <LoginScreen />
 {:else}
   {#if compactProfileId && !compactSection}
-    <CompactLayout connectionLost={auth.connectionError !== null} onretry={retrySession}>
-      {#key `${compactProfileId}-${sectionVersion}`}
+    <CompactLayout connectionLost={auth.connectionError !== null} onretry={auth.verifySession}>
+      {#key compactProfileId}
         {#if compactProfileId === 'master'}
           <CompactMasterScreen onlogout={logout} />
         {:else}
@@ -183,10 +177,10 @@
     activeRoute={router.route}
     connectionLost={auth.connectionError !== null}
     onlogout={logout}
-    onretry={retrySession}
+    onretry={auth.verifySession}
     footer={router.route === 'table' ? tableFooter : isSceneEditor ? sceneEditorFooter : undefined}
   >
-    {#key `${router.route}-${sectionVersion}`}
+    {#key router.route}
       {#if router.route === 'table'}
         <TableScreen />
       {:else if router.route === 'materials' && auth.profileId}

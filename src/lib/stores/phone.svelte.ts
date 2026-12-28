@@ -23,6 +23,7 @@ import {
   type UnreadPhoneMessage,
 } from '../repositories/phone.ts'
 import { supabase } from '../supabase/client.ts'
+import { openChannel } from '../supabase/realtime.ts'
 import { isWriteRefused, toAppError } from '../supabase/errors.ts'
 import { profiles } from './profiles.svelte.ts'
 import { createReloader, type Reloader } from './reloader.ts'
@@ -175,36 +176,31 @@ export function initPhone(currentProfileId: ProfileId) {
     )
   }
 
-  const channel = supabase
-    .channel(`questroom-phone-${++channelCount}`)
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'phone_refresh', filter: `recipient=eq.${currentProfileId}` },
-      reloadAll,
-    )
-    // SUBSCRIBED comes a few seconds before the server starts to listen to the table: a message sent in between
-    // gives no signal, so read once more when it does
-    .on('system', {}, (payload: { extension?: string; status?: string }) => {
-      if (payload.extension === 'postgres_changes' && payload.status === 'ok') reloadAll()
-    })
-  // A saved session opens the section before the socket has its token, and the server refuses the filter to a guest
-  // for good. setAuth waits for the session.
-  const currentSession = session
-  const subscribe = () => {
-    if (currentSession !== session) return
+  const closeChannel = openChannel(supabase, `questroom-phone-${++channelCount}`, {
+    listen: (channel) =>
+      channel
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'phone_refresh', filter: `recipient=eq.${currentProfileId}` },
+          reloadAll,
+        )
+        // SUBSCRIBED comes a few seconds before the server starts to listen to the table: a message sent in between
+        // gives no signal, so read once more when it does
+        .on('system', {}, (payload: { extension?: string; status?: string }) => {
+          if (payload.extension === 'postgres_changes' && payload.status === 'ok') reloadAll()
+        }),
     // Signals missed while disconnected are lost: read everything again
-    channel.subscribe((status) => {
+    onStatus: (status) => {
       if (status === 'SUBSCRIBED') reloadAll()
-    })
-  }
-  supabase.realtime.setAuth().then(subscribe, subscribe)
+    },
+  })
   reloadAll()
   document.addEventListener('visibilitychange', markChatRead)
 
   return () => {
     session += 1
     document.removeEventListener('visibilitychange', markChatRead)
-    void supabase.removeChannel(channel)
+    closeChannel()
     closePhone()
     unreadReloader.dispose()
     booksReloader.dispose()

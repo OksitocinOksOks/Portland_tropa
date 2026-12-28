@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { router } from '../../router/router.svelte.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import { supabase } from '../../supabase/client.ts'
   import { setNpcRevealed } from '../../repositories/game-table.ts'
@@ -52,6 +53,8 @@
   // Grows with every opening: a form opened again starts anew
   let openings = $state(0)
   let secrets = $state<CharacterSecret[]>([])
+  const SECRETS_ERROR = 'Не удалось загрузить тайны.'
+  const CATALOG_ERROR = 'Не удалось загрузить каталог.'
   let error = $state('')
   let busy = $state(false)
   let loading = $state(true)
@@ -139,9 +142,10 @@
       if (token === request) {
         secrets = result
         ready = true
+        if (error === SECRETS_ERROR) error = ''
       }
     } catch {
-      if (token === request) error = 'Не удалось загрузить тайны.'
+      if (token === request) error = SECRETS_ERROR
     }
   }
   const pending = new Set<string>()
@@ -164,6 +168,7 @@
       const data = await listCharacters(supabase)
       if (token !== version) return
       catalog = data
+      if (error === CATALOG_ERROR) error = ''
       const requested = takeRequestedCharacter()
       if (requested) {
         const id = data.find((c) =>
@@ -179,7 +184,7 @@
         }
       for (const c of data) if (c.portrait_path) void loadPortrait(c.portrait_path)
     } catch {
-      if (token === version) error = 'Не удалось загрузить каталог.'
+      if (token === version) error = CATALOG_ERROR
     } finally {
       if (token === version) loading = false
     }
@@ -190,6 +195,12 @@
     secrets = []
   }
   $effect(() => guard.resume())
+
+  // «Нет связи с сервером» is gone. The first reading is onMount's
+  const reconnectionsAtStart = auth.reconnections
+  $effect(() => {
+    if (auth.reconnections !== reconnectionsAtStart) untrack(() => void refreshCatalog())
+  })
 
   onMount(() => {
     window.addEventListener('offline', clearSecrets)

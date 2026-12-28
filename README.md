@@ -331,6 +331,7 @@ src/
       router.svelte.ts   адрес раздела после #
     supabase/
       client.ts          клиент Supabase (таймаут запросов 10 с → «нет связи»)
+      realtime.ts        openChannel: канал Realtime, который открывается с токеном и заново после закрытия
       errors.ts          AppError и toAppError: ошибки Supabase → понятный экрану kind
       database.types.ts  типы базы, генерирует `npm run gen:types`, руками не правим
     repositories/
