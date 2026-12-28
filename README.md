@@ -21,8 +21,8 @@
 
 | Проект | Для чего | Ключи в файле |
 | --- | --- | --- |
-| `questroom-prod` | рабочий сайт и `npm run dev` | `.env` |
-| `questroom-test` | `npm test` и `npm run dev:test` | `.env.test.local` |
+| `questroom-prod` | только рабочий сайт, локально не подключается | нет, в переменных репозитория |
+| `questroom-test` | `npm run dev` и `npm test` | `.env.test.local` |
 
 Ключи и пароли в репозитории не хранятся. URL и publishable key лежат в панели Supabase: кнопка Connect или Project Settings → API Keys. Пароль мастера меняется там же, в Authentication → Users. Игроков, их имена, иконки, порядок и пароли ведёт мастер на сайте, в разделе «Игроки» ([docs/players.md](docs/players.md)). Схема базы — SQL-миграции в [supabase/migrations/](supabase/migrations/): первая, `20261223000800_initial_schema.sql`, создаёт всё целиком, без людей и персонажей. Другую игру ставят по разделу «Новый проект для другой игры».
 
@@ -131,6 +131,8 @@ npx supabase functions deploy manage-players --project-ref <ref>
 | адрес проекта | кнопка **Connect** вверху страницы | `https://<Project ID>.supabase.co` |
 | publishable key | **Project Settings → API Keys** | начинается с `sb_publishable_` |
 
+5. В своём репозитории снова открой `src/game/game.ts` и впиши адрес проекта в `PRODUCTION_SUPABASE_URL`, между кавычками. С ним сайт не запустится на компьютере, только в интернете: так никто случайно не испортит настоящую игру.
+
 **Ключ `sb_secret_…` или `service_role` никуда не копируй и никому не показывай:** он открывает всю базу в обход паролей.
 
 ### Шаг 5. Создай базу
@@ -189,11 +191,11 @@ npx supabase@3.7.0 functions deploy manage-players --use-api --project-ref <Proj
 | Что видно | Что сделать |
 | --- | --- |
 | Адрес сайта показывает 404 | подожди 10 минут; проверь зелёную галочку в **Actions** и **Source: GitHub Actions** из шага 7 |
-| Пустая страница | `SITE_PATH` не совпадает с именем репозитория (шаг 3) или не заданы переменные (шаг 7); после правки переменных снова запусти **Deploy** |
+| Пустая страница | `SITE_PATH` не совпадает с именем репозитория (шаг 3) |
 | «Нет связи с сервером» | проверь адрес и ключ в переменных из шага 7 и не стоит ли проект Supabase на паузе; после правки переменных снова запусти **Deploy** |
 | На экране входа нет мастера | не выполнен `create-master.sql` из шага 6 |
 | `… must hold exactly one user …` в SQL Editor | в **Authentication → Users** должен быть ровно один пользователь, мастер: создай его (шаг 6, пункт 2) или удали лишних |
-| Красный крестик в **Actions** | открой запуск и посмотри, какой шаг красный. `format:check` или `check` — в `game.ts` пропала кавычка, запятая или скобка: сравни со [старым файлом](https://github.com/tachisis/questroom-table/blob/main/src/game/game.ts). Шаг публикации — не включён GitHub Pages |
+| Красный крестик в **Actions** | открой запуск и посмотри, какой шаг красный. `format:check` или `check` — в `game.ts` пропала кавычка, запятая или скобка: сравни со [старым файлом](https://github.com/tachisis/questroom-table/blob/main/src/game/game.ts). `npm run build` — не заданы переменные из шага 7: добавь их и снова запусти **Deploy**. Шаг публикации — не включён GitHub Pages |
 | Игрок не добавляется | не поставлена функция: последняя команда шага 5 |
 | `npx` не найден | установи Node.js и открой терминал заново |
 
@@ -207,7 +209,7 @@ npx supabase@3.7.0 functions deploy manage-players --use-api --project-ref <Proj
    npm install
    ```
 
-2. Создать в корне файл `.env` с ключами `questroom-prod`. Файл в `.gitignore`, в репозиторий не попадает. Все переменные с описанием — в [.env.example](.env.example).
+2. Создать в корне файл `.env.test.local` с ключами `questroom-test`. Файл в `.gitignore`, в репозиторий не попадает. Все переменные с описанием — в [.env.example](.env.example). Если остались прежний `.env` с ключами `questroom-prod` и папка `dist/`, удали их.
 
    ```sh
    VITE_SUPABASE_URL=https://<project>.supabase.co
@@ -220,19 +222,21 @@ npx supabase@3.7.0 functions deploy manage-players --use-api --project-ref <Proj
    npm run dev
    ```
 
+   С адресом рабочей базы сайт локально не запускается и не собирается: его останавливает `vite.config.ts`. Нет ключей `questroom-test` — подойдёт `npm run dev:local`, ему нужен только Docker.
+
    Сайт откроется на http://localhost:5173/questroom-table/. На окне меньше 1280 × 720 откроется вид для смартфона, у мастера свой.
 
 ## Команды
 
 | Команда | Что делает |
 | --- | --- |
-| `npm run dev` | дев-сервер с рабочим Supabase из `.env` |
-| `npm run dev:test` | дев-сервер с тестовым Supabase из `.env.test.local` |
+| `npm run dev` | дев-сервер с тестовым Supabase из `.env.test.local` |
+| `npm run dev:test` | то же самое, прежнее имя команды |
 | `npm run dev:local` | дев-сервер с пустой временной базой в Docker: посмотреть ветку с новой миграцией, см. ниже |
 | `npm run test:local` | Playwright-тесты на временной локальной базе в Docker, см. «Тесты» |
 | `npm test` | Playwright-тесты на `questroom-test` (сами поднимают `dev:test` на порту 5174) |
-| `npm run build` | сборка в `dist/` |
-| `npm run preview` | посмотреть собранный `dist/` |
+| `npm run build` | сборка в `dist/` для деплоя, её запускает GitHub; локально — `npm run build -- --mode test` |
+| `npm run preview` | собрать сайт с тестовой базой и посмотреть сборку |
 | `npm run storybook` | Storybook с общими компонентами на http://localhost:6006 |
 | `npm run build-storybook` | собрать Storybook в `storybook-static/` |
 | `npm run format` / `format:check` | отформатировать / проверить Prettier |

@@ -39,6 +39,10 @@ export const GAME: Game = {
   ],
 }
 
+// The Supabase project of the published site. The address is public: every visitor's browser gets it. vite.config.ts does
+// not start or build the site with it on a computer, `npm run backup` copies this project.
+export const PRODUCTION_SUPABASE_URL = 'https://ftcwnhuicqzqsddccbsx.supabase.co'
+
 // The repository with the code of this very site: AGPL-3.0 (LICENSE, section 13) requires to offer it to everyone who
 // uses the site. For another game put the address of your own copy here.
 export const SOURCE_URL = 'https://github.com/tachisis/questroom-table'
