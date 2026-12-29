@@ -34,7 +34,7 @@
       isMaster ? listLocationScenes(supabase) : [],
     ])
     return { locations, scenes }
-  })
+  }, 'locations')
   onMount(() => feed.start())
 
   const panel = new MaterialsPanel(

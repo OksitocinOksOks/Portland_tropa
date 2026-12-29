@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The body of a list: a loader, an error with «Повторить», an empty state or the content
+  // The body of a list: a loader, an error with «Повторить» (without a connection the feeds repeat by themselves), an empty state or the content
   import type { Snippet } from 'svelte'
+  import { auth } from '../../stores/auth.svelte.ts'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import CornerFrame from '../../ui/CornerFrame.svelte'
   import CornerLoader from '../../ui/CornerLoader.svelte'
   import Icon from '../../ui/Icon.svelte'
@@ -30,8 +32,14 @@
     <div class="materials-state-box" role="alert" data-testid="materials-error">
       <CornerFrame size={14} thickness={2} />
       <h2>{errorTitle}</h2>
-      <p>Похоже, пропала связь с сервером. Проверь интернет и попробуй ещё раз.</p>
-      <SecondaryButton data-testid="materials-retry" onclick={onretry}><Icon name="retry" />Повторить</SecondaryButton>
+      {#if auth.connectionError}
+        <ConnectionWait />
+      {:else}
+        <p>Похоже, пропала связь с сервером. Проверь интернет и попробуй ещё раз.</p>
+        <SecondaryButton data-testid="materials-retry" onclick={onretry}>
+          <Icon name="retry" />Повторить
+        </SecondaryButton>
+      {/if}
     </div>
   </div>
 {:else if !loaded}
@@ -39,7 +47,8 @@
     <CornerLoader data-testid="materials-loading">{loadingText}</CornerLoader>
   </div>
 {:else}
-  {#if failed}
+  <!-- Without a connection the strip under the header says it -->
+  {#if failed && !auth.connectionError}
     <StatusMessage tone="error" icon="alert" role="status" data-testid="materials-connection">
       Нет связи с сервером, показываем последнее загруженное. Пробую ещё раз…
     </StatusMessage>

@@ -25,7 +25,7 @@
 
   let { isMaster, guard, tabs }: { isMaster: boolean; guard: LeaveGuard; tabs: Snippet } = $props()
 
-  const feed = new MaterialsFeed<RuleSection[]>(() => listRuleSections(supabase))
+  const feed = new MaterialsFeed<RuleSection[]>(() => listRuleSections(supabase), 'rules')
   onMount(() => feed.start())
   const sections = $derived(feed.data ?? [])
 

@@ -4,15 +4,11 @@
   import '../table/table.css'
   import './compact.css'
   import { onDestroy, untrack } from 'svelte'
-  import { router } from '../../router/router.svelte.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import { phone } from '../../stores/phone.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
-  import Icon from '../../ui/Icon.svelte'
-  import SecondaryButton from '../../ui/SecondaryButton.svelte'
   import StatusMessage from '../../ui/StatusMessage.svelte'
-  import { MIN_H, MIN_W } from '../../viewport/viewport.svelte.ts'
   import TableCharacterPane from '../table/TableCharacterPane.svelte'
   import TableOwnDie from '../table/TableOwnDie.svelte'
   import TableRollsPane from '../table/TableRollsPane.svelte'
@@ -106,28 +102,6 @@
     <section class="compact-section compact-stats table-scroll" aria-label="Показатели">
       <TableCharacterPane isMaster={false} {profileId} {assets} compact />
     </section>
-  {:else if section === 'more'}
-    <section class="compact-section compact-more table-scroll" aria-label="Ещё">
-      <nav class="table-pane compact-more-sections" aria-label="Остальные разделы">
-        <SecondaryButton wide data-testid="compact-section-characters" onclick={() => router.navigateTo('characters')}>
-          <Icon name="person" />Персонажи
-        </SecondaryButton>
-        <SecondaryButton wide data-testid="compact-section-materials" onclick={() => router.navigateTo('materials')}>
-          <Icon name="document" />Материалы
-        </SecondaryButton>
-      </nav>
-      <div class="table-pane">
-        <p class="compact-hint">
-          Полный стол с картой и фото открывается на экране от {MIN_W} × {MIN_H} px: на компьютере или большом планшете.
-        </p>
-        <SecondaryButton wide data-testid="logout-button" onclick={onlogout}>
-          <Icon name="logout" />Выйти
-        </SecondaryButton>
-        <SecondaryButton wide href="#/about" target="_blank" data-testid="compact-about">
-          <Icon name="info" />О проекте
-        </SecondaryButton>
-      </div>
-    </section>
   {:else if section === 'handouts'}
     <section class="compact-section compact-phone" aria-label="Находки">
       <CompactHandouts {profileId} {assets} bind:openId={handoutId} bind:zoomed={handoutZoomed} />
@@ -145,7 +119,7 @@
     {/if}
   </section>
 
-  <CompactBar {profileId} onselect={selectTab} />
+  <CompactBar {onlogout} {profileId} onselect={selectTab} />
 </div>
 
 <style>

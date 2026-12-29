@@ -1,4 +1,4 @@
-// Dumps the project from .env (database, users and Storage files) into a dated folder outside the repository.
+// Dumps the project of the published site, PRODUCTION_SUPABASE_URL in src/game/game.ts (database, users and Storage files) into a dated folder outside the repository.
 // Read-only for the project. How to run and restore: docs/backup.md
 import { spawnSync } from 'node:child_process'
 import {
@@ -14,9 +14,8 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { parseEnv } from 'node:util'
+import { PRODUCTION_SUPABASE_URL } from '../src/game/game.ts'
 
-const ENV_FILE = '.env'
 const BUCKETS = ['location-maps', 'location-photos', 'scene-photos', 'portraits', 'world-images', 'handout-images']
 const KEEP = 8
 const NOT_MADE = 'Копия не сделана, прежние копии на месте.'
@@ -36,12 +35,8 @@ function run(command: string, args: string[]) {
   if (error || status !== 0) fail(`Не вышло: ${command} ${args.join(' ')}\n${NOT_MADE}`)
 }
 
-if (!existsSync(ENV_FILE))
-  fail(`Нет файла ${ENV_FILE}: из него берётся адрес рабочего проекта (README, «Запуск локально»).`)
-// Parsed, not loaded: a variable of the shell (the test project, for one) must not replace the project of the file
-const env = parseEnv(readFileSync(ENV_FILE, 'utf8'))
-const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(env.VITE_SUPABASE_URL ?? '')?.[1]
-if (!ref) fail(`VITE_SUPABASE_URL в ${ENV_FILE} не похож на https://<проект>.supabase.co`)
+const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(PRODUCTION_SUPABASE_URL)?.[1]
+if (!ref) fail('PRODUCTION_SUPABASE_URL в src/game/game.ts не похож на https://<проект>.supabase.co')
 if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0)
   fail('Docker не запущен. Открой Docker Desktop, дождись запуска и повтори.')
 

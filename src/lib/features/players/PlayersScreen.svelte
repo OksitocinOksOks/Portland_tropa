@@ -55,6 +55,7 @@
       console.error(error)
       failed = true
     },
+    () => 'players',
   )
 
   // The list of the whole site is read again at every signal of the database, and this one follows it

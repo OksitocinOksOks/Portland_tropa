@@ -4,6 +4,7 @@
   import { GAME } from '../../../game/game.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
   import { STAT_KEYS, STAT_REASON_MAX_LENGTH, type StatKey } from '../../repositories/game-table.ts'
+  import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable, type StatTarget } from '../../stores/game-table.svelte.ts'
   import { handouts } from '../../stores/handouts.svelte.ts'
   import { phone } from '../../stores/phone.svelte.ts'
@@ -19,7 +20,7 @@
   import SavedMark from '../../ui/SavedMark.svelte'
   import TextArea from '../../ui/TextArea.svelte'
   import TextInput from '../../ui/TextInput.svelte'
-  import { NoteDraft } from './note-draft.svelte.ts'
+  import { createCardNotes, getPlayerNotes } from './player-notes.ts'
   import { formatDelta, summarizeStatChanges } from './stat-changes.ts'
   import { StatReason } from './stat-reason.svelte.ts'
   import { characterDisplayName } from '../characters/display-name.ts'
@@ -30,7 +31,7 @@
     isMaster: boolean
     profileId: ProfileId
     assets: TableAssetUrls
-    // The player's small screen: no notes and no phone button, it has its own tabs
+    // The player's small screen: no phone button, it has its own tabs
     compact?: boolean
   }
 
@@ -68,8 +69,9 @@
   )
   const masterPhoneCount = $derived(phone.unreadCount('master'))
   const canEditStats = $derived(isMaster)
+  const offline = $derived(auth.connectionError !== null)
   // Players write their own notes, the master writes NPC notes; player notes are read-only for the master
-  const notesEditable = $derived(!compact && (shown.kind === 'npc' || !isMaster))
+  const notesEditable = $derived(shown.kind === 'npc' || !isMaster)
   const notesKey = $derived(shown.kind === 'npc' ? `npc:${shown.npcId}` : `character:${shown.profileId}`)
   const serverNotes = $derived(
     shown.kind === 'npc' ? gameTable.npcNotes(shown.npcId) : gameTable.characterNotes(shown.profileId),
@@ -77,14 +79,15 @@
 
   const notesLoaded = $derived(shown.kind === 'npc' ? gameTable.npcNotesLoaded : gameTable.characterNotesLoaded)
 
-  const notes = new NoteDraft(
-    async (key, value) => {
-      const [kind, id] = key.split(':')
-      if (kind === 'npc') await gameTable.saveNpcNotes(id, value)
-      else await gameTable.saveCharacterNotes(id, value)
-    },
-    (error) => gameTable.reportError(error),
-  )
+  // The screen of another participant is another component: the profile does not change here
+  const notesId = $derived(compact ? 'compact-character-notes-field' : 'character-notes-field')
+  const notes = untrack(() => (isMaster ? createCardNotes(profileId) : getPlayerNotes(profileId)))
+
+  // Notes left from the last visit, and the ones written while there was no connection
+  $effect(() => {
+    void auth.reconnections
+    untrack(() => void notes.flush())
+  })
 
   $effect(() => {
     notes.sync(notesEditable ? notesKey : null, serverNotes)
@@ -119,7 +122,8 @@
 
   onDestroy(() => {
     reason.clear()
-    void notes.dispose()
+    if (isMaster) void notes.dispose()
+    else void notes.flush()
   })
 
   function selectNpc(event: Event) {
@@ -251,143 +255,162 @@
         {/if}
       </div>
 
-      <div
-        class="character-stats"
-        role="list"
-        aria-label="Показатели"
-        tabindex="-1"
-        data-testid="character-stats"
-        bind:this={statsList}
-      >
-        {#each STAT_KEYS as stat (stat)}
-          {@const value = gameTable.statValue(statTarget, stat)}
-          {@const highlight = gameTable.statHighlight(stat)}
-          {@const change = changes.find((item) => item.stat === stat)}
-          <div class="character-stat-place" role="listitem">
-            {#if openReason?.stat === stat}
-              {#key openReason.reasonId}
-                <TableStatReason
-                  {stat}
-                  text={openReason.reason}
-                  onclose={() => void closeReason(openReason.reasonId)}
-                />
-              {/key}
-            {/if}
-            <!-- A new change is a new row: its fade starts over -->
-            {#key highlight}
-              <div
-                class="character-stat"
-                class:is-raised={highlight && change && change.delta > 0}
-                class:is-lowered={highlight && change && change.delta < 0}
-                data-testid="character-stat"
-                data-stat={stat}
-                data-value={value}
-                data-change={highlight ? change?.delta : undefined}
-                data-delta={change?.delta}
-              >
-                <span class="character-stat-name">{GAME.statLabels[stat]}</span>
-                {#if canEditStats}
-                  <StatDots
-                    {value}
-                    label={GAME.statLabels[stat]}
-                    size="small"
-                    onselect={(dot) => clickDot(stat, dot, value)}
+      {#if offline && !npc && !character}
+        <p class="character-stats-unknown" data-testid="character-stats-unknown">
+          Показатели загрузятся, когда связь вернётся.
+        </p>
+      {:else}
+        <div
+          class="character-stats"
+          role="list"
+          aria-label="Показатели"
+          tabindex="-1"
+          data-testid="character-stats"
+          bind:this={statsList}
+        >
+          {#each STAT_KEYS as stat (stat)}
+            {@const value = gameTable.statValue(statTarget, stat)}
+            {@const highlight = gameTable.statHighlight(stat)}
+            {@const change = changes.find((item) => item.stat === stat)}
+            <div class="character-stat-place" role="listitem">
+              {#if openReason?.stat === stat}
+                {#key openReason.reasonId}
+                  <TableStatReason
+                    {stat}
+                    text={openReason.reason}
+                    onclose={() => void closeReason(openReason.reasonId)}
                   />
-                  <div class="character-stat-steps">
-                    <button
-                      type="button"
-                      class="character-stat-step"
-                      aria-label="Уменьшить: {GAME.statLabels[stat]}"
-                      data-testid="character-stat-step"
-                      data-delta="-1"
-                      disabled={value <= 1}
-                      onclick={() => changeStat(stat, value - 1)}
-                    >
-                      <Icon name="minus" />
-                    </button>
-                    <button
-                      type="button"
-                      class="character-stat-step"
-                      aria-label="Увеличить: {GAME.statLabels[stat]}"
-                      data-testid="character-stat-step"
-                      data-delta="1"
-                      disabled={value >= 10}
-                      onclick={() => changeStat(stat, value + 1)}
-                    >
-                      <Icon name="plus" />
-                    </button>
-                  </div>
-                {:else}
-                  <StatDots {value} label={GAME.statLabels[stat]} size={compact ? 'medium' : 'small'} />
-                  <!-- Empty too: the scales of all rows stay in line -->
-                  <b class="character-stat-delta" class:is-negative={change && change.delta < 0} aria-hidden="true">
-                    {#if change}{formatDelta(change.delta)}{/if}
-                  </b>
-                {/if}
-              </div>
-            {/key}
-          </div>
-        {/each}
-        {#if isMaster && shown.kind === 'player'}
-          <div class="character-stat-reason">
-            <TextInput
-              size="small"
-              maxlength={STAT_REASON_MAX_LENGTH}
-              aria-label="Причина изменения показателя для игрока"
-              placeholder="Впиши причину перед изменением"
-              data-testid="character-stat-reason"
-              value={reason.value}
-              oninput={(event) => reason.input(event.currentTarget.value)}
-            />
-          </div>
-        {:else if !isMaster}
-          <!-- For a screen reader: on the screen the change stands in its row, and the reason above it -->
-          <div class="table-visually-hidden" aria-live="polite">
-            {#each changes as change (change.stat)}
-              <p data-testid="character-stat-change" data-stat={change.stat}>
-                {GAME.statLabels[change.stat]}
-                {formatDelta(change.delta)}
-                {change.reason}
-              </p>
-            {/each}
-          </div>
-        {/if}
-      </div>
-
-      {#if !compact}
-        <div class="character-notes">
-          <div class="character-notes-heading">
-            <BlockTitle>
-              {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
-            </BlockTitle>
-            {#if notesEditable}<SavedMark visible={notes.saved.visible} />{/if}
-          </div>
-          {#if notesEditable}
-            <label class="table-visually-hidden" for="character-notes-field">Заметки</label>
-            <TextArea
-              id="character-notes-field"
-              size="fill"
-              data-testid="character-notes"
-              data-editable="true"
-              readonly={!notesLoaded}
-              aria-busy={!notesLoaded}
-              placeholder={notesLoaded ? undefined : 'Загружаю заметки…'}
-              value={notes.value}
-              oninput={(event) => notes.input(event.currentTarget.value)}
-              onblur={() => void notes.flush()}
-            />
-          {:else}
-            <p class="table-notes-box" data-testid="character-notes" data-editable="false">
-              {serverNotes || 'Игрок пока ничего не записал.'}
-            </p>
+                {/key}
+              {/if}
+              <!-- A new change is a new row: its fade starts over -->
+              {#key highlight}
+                <div
+                  class="character-stat"
+                  class:is-raised={highlight && change && change.delta > 0}
+                  class:is-lowered={highlight && change && change.delta < 0}
+                  data-testid="character-stat"
+                  data-stat={stat}
+                  data-value={value}
+                  data-change={highlight ? change?.delta : undefined}
+                  data-delta={change?.delta}
+                >
+                  <span class="character-stat-name">{GAME.statLabels[stat]}</span>
+                  {#if canEditStats}
+                    <StatDots
+                      {value}
+                      label={GAME.statLabels[stat]}
+                      size="small"
+                      disabled={offline}
+                      onselect={(dot) => clickDot(stat, dot, value)}
+                    />
+                    <div class="character-stat-steps">
+                      <button
+                        type="button"
+                        class="character-stat-step"
+                        aria-label="Уменьшить: {GAME.statLabels[stat]}"
+                        data-testid="character-stat-step"
+                        data-delta="-1"
+                        disabled={offline || value <= 1}
+                        onclick={() => changeStat(stat, value - 1)}
+                      >
+                        <Icon name="minus" />
+                      </button>
+                      <button
+                        type="button"
+                        class="character-stat-step"
+                        aria-label="Увеличить: {GAME.statLabels[stat]}"
+                        data-testid="character-stat-step"
+                        data-delta="1"
+                        disabled={offline || value >= 10}
+                        onclick={() => changeStat(stat, value + 1)}
+                      >
+                        <Icon name="plus" />
+                      </button>
+                    </div>
+                  {:else}
+                    <StatDots {value} label={GAME.statLabels[stat]} size={compact ? 'medium' : 'small'} />
+                    <!-- Empty too: the scales of all rows stay in line -->
+                    <b class="character-stat-delta" class:is-negative={change && change.delta < 0} aria-hidden="true">
+                      {#if change}{formatDelta(change.delta)}{/if}
+                    </b>
+                  {/if}
+                </div>
+              {/key}
+            </div>
+          {/each}
+          {#if isMaster && shown.kind === 'player'}
+            <div class="character-stat-reason">
+              <TextInput
+                size="small"
+                maxlength={STAT_REASON_MAX_LENGTH}
+                aria-label="Причина изменения показателя для игрока"
+                placeholder="Впиши причину перед изменением"
+                data-testid="character-stat-reason"
+                value={reason.value}
+                oninput={(event) => reason.input(event.currentTarget.value)}
+              />
+            </div>
+          {:else if !isMaster}
+            <!-- For a screen reader: on the screen the change stands in its row, and the reason above it -->
+            <div class="table-visually-hidden" aria-live="polite">
+              {#each changes as change (change.stat)}
+                <p data-testid="character-stat-change" data-stat={change.stat}>
+                  {GAME.statLabels[change.stat]}
+                  {formatDelta(change.delta)}
+                  {change.reason}
+                </p>
+              {/each}
+            </div>
           {/if}
         </div>
       {/if}
+
+      <div class="character-notes">
+        <div class="character-notes-heading">
+          <BlockTitle>
+            {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
+          </BlockTitle>
+          {#if notesEditable}<SavedMark
+              visible={notes.saved.visible}
+              waiting={(offline || notes.delayed) && notes.unsent}
+            />{/if}
+        </div>
+        {#if notesEditable}
+          <label class="table-visually-hidden" for={notesId}>Заметки</label>
+          <TextArea
+            id={notesId}
+            size="fill"
+            data-testid="character-notes"
+            data-editable="true"
+            readonly={!notesLoaded}
+            aria-busy={!notesLoaded}
+            placeholder={notesLoaded
+              ? undefined
+              : auth.connectionError
+                ? 'Заметки загрузятся, когда связь вернётся.'
+                : 'Загружаю заметки…'}
+            value={notes.value}
+            oninput={(event) => notes.input(event.currentTarget.value)}
+            onblur={() => void notes.flush()}
+          />
+        {:else}
+          <p class="table-notes-box" data-testid="character-notes" data-editable="false">
+            {serverNotes ||
+              (offline && !notesLoaded ? 'Заметки загрузятся, когда связь вернётся.' : 'Игрок пока ничего не записал.')}
+          </p>
+        {/if}
+      </div>
     {/if}
   </div>
 </aside>
 
 <style>
+  .character-stats-unknown {
+    margin: 0;
+    color: var(--text-muted);
+    font: 400 13px/1.45 var(--font-text);
+  }
+
   .character-pane-inner {
     min-height: 0;
     flex: 1;

@@ -1,5 +1,6 @@
 import { getTableState, type TableState } from '../repositories/table-state.ts'
 import { supabase } from '../supabase/client.ts'
+import { openChannel } from '../supabase/realtime.ts'
 
 let state = $state<TableState | null>(null)
 let readVersion = 0
@@ -25,30 +26,31 @@ async function reloadTableState() {
 }
 
 export function initTableState() {
-  const channel = supabase
-    .channel('questroom-table-state')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'table_state' }, () => void reloadTableState())
-  // A channel joined before the socket has the session token is a guest's: it stays silent for good
-  let stopped = false
-  const subscribe = () => {
-    if (stopped) return
-    channel.subscribe((status) => {
+  const closeChannel = openChannel(supabase, 'questroom-table-state', {
+    listen: (channel) =>
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'table_state' },
+        () => void reloadTableState(),
+      ),
+    onStatus: (status) => {
       if (status === 'SUBSCRIBED') void reloadTableState()
-    })
-  }
-  supabase.realtime.setAuth().then(subscribe, subscribe)
+    },
+  })
 
   void reloadTableState()
 
   return () => {
-    stopped = true
     readVersion += 1
     clearTimeout(retryTimer)
-    void supabase.removeChannel(channel)
+    closeChannel()
   }
 }
 
 export const tableState = {
+  get loaded() {
+    return state !== null
+  },
   get activeSceneId() {
     return state?.active_scene_id ?? null
   },

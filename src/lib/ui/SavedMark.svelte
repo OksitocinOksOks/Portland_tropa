@@ -3,11 +3,17 @@
   // The element is always there, so that a screen reader announces the text when it appears.
   import Icon from './Icon.svelte'
 
-  let { visible }: { visible: boolean } = $props()
+  interface Props {
+    visible: boolean
+    // The text is in the browser and goes to the server when the connection is back
+    waiting?: boolean
+  }
+
+  let { visible, waiting = false }: Props = $props()
 </script>
 
-<span class="saved-mark" role="status" data-testid="saved-mark" data-visible={visible}>
-  {#if visible}<Icon name="check" />Сохранено{/if}
+<span class="saved-mark" role="status" data-testid="saved-mark" data-visible={visible} data-waiting={waiting}>
+  {#if waiting}Ждёт отправки{:else if visible}<Icon name="check" />Сохранено{/if}
 </span>
 
 <style>
@@ -26,6 +32,10 @@
     &::before {
       margin-right: -4px;
       content: '\200b';
+    }
+
+    &[data-waiting='true'] {
+      color: var(--text-muted);
     }
 
     :global(.icon) {

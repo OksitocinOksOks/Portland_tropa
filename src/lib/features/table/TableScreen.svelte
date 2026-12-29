@@ -19,6 +19,7 @@
   import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
   import ConfirmButton from '../../ui/ConfirmButton.svelte'
+  import ConnectionWait from '../../ui/ConnectionWait.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import Icon from '../../ui/Icon.svelte'
   import IconButton from '../../ui/IconButton.svelte'
@@ -55,6 +56,7 @@
 
   const profileId = $derived(auth.profileId)
   const isMaster = $derived(profileId === 'master')
+  const offline = $derived(auth.connectionError !== null)
   // A player's small window shows the smartphone view: the dice fall there
   const onScreen = $derived(isMaster || !isWindowTooSmall())
   const assets = new TableAssetUrls()
@@ -64,7 +66,7 @@
   const openPhotoId = $derived(photoView?.id ?? null)
   let openHandoutId = $state<string | null>(null)
   let panelOpen = $state(false)
-  const masterPanel = new MasterPanelState()
+  const masterPanel = new MasterPanelState(untrack(() => isMaster))
   let settledRollId = $state<string | null>(null)
   let endConfirm = $state(false)
   let ending = $state(false)
@@ -118,6 +120,8 @@
   })
 
   const sceneActive = $derived(tableState.activeSceneId !== null)
+  // Whether there is a scene has never been read: neither «Ждём мастера» nor «Загружаем сцену…» would be true
+  const isUnknown = $derived(offline && !tableState.loaded)
   const data = $derived(
     gameTable.activeScene && gameTable.activeScene.scene.id === tableState.activeSceneId ? gameTable.activeScene : null,
   )
@@ -172,6 +176,8 @@
   }
 
   $effect(() => {
+    // Not known yet: a note left from the last visit may belong to this scene
+    if (!tableState.loaded) return
     const sceneId = tableState.activeSceneId
     untrack(() => masterPanel.startScene(sceneId))
   })
@@ -181,6 +187,13 @@
     const sceneId = data?.scene.id ?? null
     const server = gameTable.sceneNotes
     masterPanel.notes.sync(sceneId, server && server.sceneId === sceneId ? server.content : '')
+  })
+
+  // The notes that have waited for the connection
+  $effect(() => {
+    if (!isMaster) return
+    void auth.reconnections
+    untrack(() => void masterPanel.notes.flush())
   })
 
   // «Показать всем»: a new showing opens the photo or the handout here, its end closes it. In between everyone may close it
@@ -352,7 +365,10 @@
   <section class="table-center" aria-label="Сцена">
     <div class="table-scene-header">
       <div class="table-scene-name">
-        {#if sceneActive}
+        {#if isUnknown}
+          <FieldLabel as="p"><span>Сцена</span></FieldLabel>
+          <BlockTitle data-testid="scene-title">Не загружена</BlockTitle>
+        {:else if sceneActive}
           <FieldLabel as="p"><span>Активная сцена</span></FieldLabel>
           <BlockTitle data-testid="scene-title">{data?.scene.title ?? 'Загружаем сцену…'}</BlockTitle>
         {:else}
@@ -374,7 +390,7 @@
           </SecondaryButton>
           <SecondaryButton
             tone={endConfirm ? 'confirm' : 'danger'}
-            disabled={ending}
+            disabled={ending || offline}
             onclick={endScene}
             data-testid="end-scene-button"
             data-confirm={endConfirm}
@@ -392,7 +408,11 @@
     {/if}
 
     <div class="table-stage">
-      {#if !sceneActive}
+      {#if isUnknown || (offline && sceneActive && !data)}
+        <div class="table-view" data-testid="table-connection-wait">
+          <div class="table-view-empty is-message"><ConnectionWait /></div>
+        </div>
+      {:else if !sceneActive}
         {#if profileId}<TableWaitingView {isMaster} {profileId} />{/if}
         {#if isMaster && playedLocation}
           <TableOpenLocation location={playedLocation} onclose={() => (playedLocation = null)} />
@@ -427,14 +447,14 @@
                     tone="default"
                     title="Фото будет во всех сценах этой локации"
                     data-testid="photo-move-to-location"
-                    disabled={moving}
+                    disabled={moving || offline}
                     onconfirm={() => void movePhotoToLocation(openPhoto.id)}
                   />
                 {/key}
               {/if}
               <SecondaryButton
                 aria-pressed={shown}
-                disabled={showing}
+                disabled={showing || offline}
                 data-testid="photo-show-everyone"
                 data-shown={shown}
                 onclick={() => void showPhotoToEveryone(shown ? null : openPhoto.id)}
@@ -462,7 +482,7 @@
           <div class="table-view-close">
             {#if isMaster && data?.scene.shown_handout_id === openHandout.id}
               <SecondaryButton
-                disabled={showing}
+                disabled={showing || offline}
                 data-testid="handout-hide-everyone"
                 onclick={() => void hideHandoutFromEveryone()}
               >
@@ -527,6 +547,7 @@
           <TableNpcStrip
             npcs={gameTable.sceneNpcs}
             {isMaster}
+            {offline}
             {assets}
             onleaveambush={(npcId) => void gameTable.setNpcOnTable(npcId, true, false)}
             onreveal={(npcId, revealed) => void gameTable.setNpcRevealed(npcId, revealed)}
@@ -538,6 +559,7 @@
           {openPhotoId}
           shownPhotoId={data.scene.shown_photo_id ?? data.scene.shown_location_photo_id}
           {uploading}
+          {offline}
           {assets}
           onopen={togglePhoto}
           onaddphotos={choosePhotos}
@@ -677,6 +699,11 @@
     font: 500 11px/1.2 var(--font-mono);
     letter-spacing: 0.1em;
     text-transform: uppercase;
+  }
+
+  .table-view-empty.is-message {
+    letter-spacing: normal;
+    text-transform: none;
   }
 
   .table-view-tag {

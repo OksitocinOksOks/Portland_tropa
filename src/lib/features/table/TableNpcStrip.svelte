@@ -11,12 +11,13 @@
   interface Props {
     npcs: SceneNpc[]
     isMaster: boolean
+    offline?: boolean
     assets: Pick<TableAssetUrls, 'url'>
     onleaveambush: (npcId: string) => void
     onreveal: (npcId: string, revealed: boolean) => void
   }
 
-  let { npcs, isMaster, assets, onleaveambush, onreveal }: Props = $props()
+  let { npcs, isMaster, offline = false, assets, onleaveambush, onreveal }: Props = $props()
 </script>
 
 <div class="npc-strip" data-testid="npc-strip">
@@ -42,6 +43,7 @@
             <span class="npc-strip-mask">
               <IconButton
                 icon="mask"
+                disabled={offline}
                 label="Вывести из засады"
                 tone="primary"
                 data-testid="npc-strip-leave-ambush"
@@ -53,6 +55,7 @@
             <button
               type="button"
               class="npc-strip-eye"
+              disabled={offline}
               aria-pressed={npc.revealed}
               aria-label="Игроки знают: {name}"
               title={npc.revealed

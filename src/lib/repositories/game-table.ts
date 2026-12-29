@@ -193,15 +193,18 @@ export async function listRecentRolls(client: Client): Promise<TableRoll[]> {
   )
 }
 
-// Closes the request in the same transaction; its own label wins over the given one
+// Closes the request in the same transaction; its own label wins over the given one.
+// The id comes from the browser: the same roll sent again gives back the one already written
 export async function recordRoll(
   client: Client,
+  id: string,
   value: number,
   label: RollLabel | null,
   requestId: string | null,
 ): Promise<TableRoll> {
   return unwrap<TableRoll>(
     client.rpc('record_roll', {
+      p_id: id,
       p_value: value,
       p_label: label?.text,
       p_stat: label?.stat ?? undefined,
