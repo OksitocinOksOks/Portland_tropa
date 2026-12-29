@@ -7,21 +7,29 @@
   type Tone = 'default' | 'danger' | 'confirm'
   type Props = {
     tone?: Tone
+    plain?: boolean
     wide?: boolean
     children?: Snippet
   } & (({ href: string } & HTMLAnchorAttributes) | ({ href?: undefined } & HTMLButtonAttributes))
 
-  let { tone = 'default', wide = false, children, ...rest }: Props = $props()
+  let { tone = 'default', plain = false, wide = false, children, ...rest }: Props = $props()
 </script>
 
 {#if rest.href !== undefined}
-  <a class="secondary-button" class:is-wide={wide} data-tone={tone} {...rest as HTMLAnchorAttributes}>
+  <a
+    class="secondary-button"
+    class:is-wide={wide}
+    class:is-plain={plain}
+    data-tone={tone}
+    {...rest as HTMLAnchorAttributes}
+  >
     {@render children?.()}
   </a>
 {:else}
   <button
     class="secondary-button"
     class:is-wide={wide}
+    class:is-plain={plain}
     data-tone={tone}
     type="button"
     {...rest as HTMLButtonAttributes}
@@ -67,7 +75,7 @@
   }
 
   /* the hit area reaches 44 px in height */
-  .secondary-button::after {
+  .secondary-button:not(.is-plain)::after {
     position: absolute;
     inset: -6px 0;
     content: '';
@@ -101,8 +109,25 @@
     cursor: default;
   }
 
+  .secondary-button.is-plain {
+    height: 48px;
+    gap: 10px;
+    background: transparent;
+    box-shadow: none;
+    font-size: 14px;
+
+    :global(svg) {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
   @media (hover: hover) {
-    .secondary-button:hover:not(:disabled) {
+    .secondary-button.is-plain:hover:not(:disabled) {
+      text-decoration: underline;
+    }
+
+    .secondary-button:hover:not(:disabled, .is-plain) {
       background: color-mix(in srgb, var(--surface-disabled) 90%, transparent);
       box-shadow:
         inset 0 0 0 1px var(--cyan),
@@ -110,8 +135,8 @@
       color: var(--text-strong);
     }
 
-    .secondary-button[data-tone='danger']:hover:not(:disabled),
-    .secondary-button[data-tone='confirm']:hover:not(:disabled) {
+    .secondary-button[data-tone='danger']:hover:not(:disabled, .is-plain),
+    .secondary-button[data-tone='confirm']:hover:not(:disabled, .is-plain) {
       box-shadow:
         inset 0 0 0 1px var(--red),
         0 0 12px color-mix(in srgb, var(--red) 25%, transparent);

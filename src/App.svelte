@@ -27,6 +27,7 @@
   import HandoutDialog from './lib/features/handouts/HandoutDialog.svelte'
   import HandoutNotification from './lib/features/handouts/HandoutNotification.svelte'
   import PhoneLayer from './lib/features/phone/PhoneLayer.svelte'
+  import { disposePlayerNotes } from './lib/features/table/player-notes.ts'
   import TableScreen from './lib/features/table/TableScreen.svelte'
   import TableSceneLine from './lib/features/table/TableSceneLine.svelte'
 
@@ -115,6 +116,7 @@
   $effect(() => {
     void auth.profileId
     untrack(compactNav.reset)
+    return disposePlayerNotes
   })
 
   // A lost connection leaves the section open with everything that has been read: a strip says what works
@@ -241,7 +243,12 @@
 {/snippet}
 
 {#snippet compactBottom()}
-  {#if compactProfileId}<CompactBar profileId={compactProfileId} inSection onselect={openCompactTab} />{/if}
+  {#if compactProfileId}<CompactBar
+      profileId={compactProfileId}
+      inSection
+      onlogout={logout}
+      onselect={openCompactTab}
+    />{/if}
 {/snippet}
 
 {#snippet tableFooter()}

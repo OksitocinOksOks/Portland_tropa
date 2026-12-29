@@ -10,7 +10,7 @@
     decorators: [() => ({ Component: StoryFrame })],
     render: template,
     argTypes: { tone: { control: 'inline-radio', options: ['default', 'danger', 'confirm'] } },
-    args: { label: 'Сохранить', tone: 'default', wide: false, disabled: false },
+    args: { label: 'Сохранить', tone: 'default', plain: false, wide: false, disabled: false },
   })
 </script>
 
@@ -25,3 +25,4 @@
 <Story name="Удаление" args={{ tone: 'danger', label: 'Удалить' }} />
 <Story name="Подтверждение" args={{ tone: 'confirm', label: 'Точно удалить?' }} />
 <Story name="Неактивна" args={{ disabled: true }} />
+<Story name="Без рамки" args={{ plain: true, label: 'О проекте' }} />

@@ -198,6 +198,10 @@ test('маленькое окно: мастер входит, а после бо
   await expect(table(asMaster)).toBeHidden()
   await expect(asMaster.getByTestId('compact-player')).toHaveCount(0)
   await asMaster.getByTestId('compact-tab-more').click()
+  const menu = asMaster.getByTestId('compact-menu')
+  for (const item of ['compact-section-characters', 'compact-section-materials', 'logout-button']) {
+    await expect(menu.getByTestId(item)).toBeVisible()
+  }
   await expect(asMaster.getByTestId('compact-about')).toHaveAttribute('href', '#/about')
   await asMaster.setViewportSize({ width: 1280, height: 800 })
   await expect(table(asMaster)).toBeVisible()

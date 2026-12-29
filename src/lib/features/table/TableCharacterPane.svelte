@@ -20,8 +20,7 @@
   import SavedMark from '../../ui/SavedMark.svelte'
   import TextArea from '../../ui/TextArea.svelte'
   import TextInput from '../../ui/TextInput.svelte'
-  import { NoteDraft } from './note-draft.svelte.ts'
-  import { browserNoteStore } from './note-store.ts'
+  import { createCardNotes, getPlayerNotes } from './player-notes.ts'
   import { formatDelta, summarizeStatChanges } from './stat-changes.ts'
   import { StatReason } from './stat-reason.svelte.ts'
   import { characterDisplayName } from '../characters/display-name.ts'
@@ -32,7 +31,7 @@
     isMaster: boolean
     profileId: ProfileId
     assets: TableAssetUrls
-    // The player's small screen: no notes and no phone button, it has its own tabs
+    // The player's small screen: no phone button, it has its own tabs
     compact?: boolean
   }
 
@@ -72,7 +71,7 @@
   const canEditStats = $derived(isMaster)
   const offline = $derived(auth.connectionError !== null)
   // Players write their own notes, the master writes NPC notes; player notes are read-only for the master
-  const notesEditable = $derived(!compact && (shown.kind === 'npc' || !isMaster))
+  const notesEditable = $derived(shown.kind === 'npc' || !isMaster)
   const notesKey = $derived(shown.kind === 'npc' ? `npc:${shown.npcId}` : `character:${shown.profileId}`)
   const serverNotes = $derived(
     shown.kind === 'npc' ? gameTable.npcNotes(shown.npcId) : gameTable.characterNotes(shown.profileId),
@@ -81,23 +80,8 @@
   const notesLoaded = $derived(shown.kind === 'npc' ? gameTable.npcNotesLoaded : gameTable.characterNotesLoaded)
 
   // The screen of another participant is another component: the profile does not change here
-  const author = untrack(() => profileId)
-  const notes = new NoteDraft(
-    async (key, value) => {
-      const [kind, id] = key.split(':')
-      if (kind === 'npc') await gameTable.saveNpcNotes(id, value)
-      else await gameTable.saveCharacterNotes(id, value)
-    },
-    (error) => gameTable.reportError(error),
-    {
-      canSend: () => auth.canSendAs(author),
-      store: browserNoteStore(author, 'card'),
-      load: (key) => {
-        const [kind, id] = key.split(':')
-        return gameTable.readNotes(kind === 'npc' ? 'npc' : 'character', id)
-      },
-    },
-  )
+  const notesId = $derived(compact ? 'compact-character-notes-field' : 'character-notes-field')
+  const notes = untrack(() => (isMaster ? createCardNotes(profileId) : getPlayerNotes(profileId)))
 
   // Notes left from the last visit, and the ones written while there was no connection
   $effect(() => {
@@ -138,7 +122,8 @@
 
   onDestroy(() => {
     reason.clear()
-    void notes.dispose()
+    if (isMaster) void notes.dispose()
+    else void notes.flush()
   })
 
   function selectNpc(event: Event) {
@@ -380,45 +365,41 @@
         </div>
       {/if}
 
-      {#if !compact}
-        <div class="character-notes">
-          <div class="character-notes-heading">
-            <BlockTitle>
-              {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
-            </BlockTitle>
-            {#if notesEditable}<SavedMark
-                visible={notes.saved.visible}
-                waiting={(offline || notes.delayed) && notes.unsent}
-              />{/if}
-          </div>
-          {#if notesEditable}
-            <label class="table-visually-hidden" for="character-notes-field">Заметки</label>
-            <TextArea
-              id="character-notes-field"
-              size="fill"
-              data-testid="character-notes"
-              data-editable="true"
-              readonly={!notesLoaded}
-              aria-busy={!notesLoaded}
-              placeholder={notesLoaded
-                ? undefined
-                : auth.connectionError
-                  ? 'Заметки загрузятся, когда связь вернётся.'
-                  : 'Загружаю заметки…'}
-              value={notes.value}
-              oninput={(event) => notes.input(event.currentTarget.value)}
-              onblur={() => void notes.flush()}
-            />
-          {:else}
-            <p class="table-notes-box" data-testid="character-notes" data-editable="false">
-              {serverNotes ||
-                (offline && !notesLoaded
-                  ? 'Заметки загрузятся, когда связь вернётся.'
-                  : 'Игрок пока ничего не записал.')}
-            </p>
-          {/if}
+      <div class="character-notes">
+        <div class="character-notes-heading">
+          <BlockTitle>
+            {#if shown.kind === 'npc'}Заметки мастера{:else}Заметки · <b>{playerName}</b>{/if}
+          </BlockTitle>
+          {#if notesEditable}<SavedMark
+              visible={notes.saved.visible}
+              waiting={(offline || notes.delayed) && notes.unsent}
+            />{/if}
         </div>
-      {/if}
+        {#if notesEditable}
+          <label class="table-visually-hidden" for={notesId}>Заметки</label>
+          <TextArea
+            id={notesId}
+            size="fill"
+            data-testid="character-notes"
+            data-editable="true"
+            readonly={!notesLoaded}
+            aria-busy={!notesLoaded}
+            placeholder={notesLoaded
+              ? undefined
+              : auth.connectionError
+                ? 'Заметки загрузятся, когда связь вернётся.'
+                : 'Загружаю заметки…'}
+            value={notes.value}
+            oninput={(event) => notes.input(event.currentTarget.value)}
+            onblur={() => void notes.flush()}
+          />
+        {:else}
+          <p class="table-notes-box" data-testid="character-notes" data-editable="false">
+            {serverNotes ||
+              (offline && !notesLoaded ? 'Заметки загрузятся, когда связь вернётся.' : 'Игрок пока ничего не записал.')}
+          </p>
+        {/if}
+      </div>
     {/if}
   </div>
 </aside>
