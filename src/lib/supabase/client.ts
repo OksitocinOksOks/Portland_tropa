@@ -100,7 +100,10 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
         } catch (error) {
           // Aborted by the caller: says nothing about the connection
           if (init.signal?.aborted) throw error
-          reportRequestFailure(String(url instanceof Request ? url.url : url))
+          const address = String(url instanceof Request ? url.url : url)
+          // Pictures may time out on a slow network while the server answers: they only ask for a check
+          if (address.includes('/storage/')) reportConnectionDoubt()
+          else reportRequestFailure(address)
           // postgrest-js repeats a failed read three times by itself. While the connection is known to be lost that
           // only multiplies the requests: with this name it does not
           if (isConnectionKnownLost()) throw new DOMException(String(error), 'AbortError')

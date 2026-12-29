@@ -66,17 +66,19 @@ function checkConnection(error?: AppError) {
 // next check, in a loop
 async function askServer() {
   checking = true
+  const reachable = await isServerReachable()
+  // The check of the session may take long: a failure that comes meanwhile is checked again
+  checking = false
+  if (status !== 'signed-in' || connectionError) return
+  if (!reachable) return waitForConnection(new AppError('network', 'The server does not answer'))
+  // The server is there, but the session may be over
+  forgetRefreshFailure()
   try {
-    const reachable = await isServerReachable()
-    if (status !== 'signed-in' || connectionError) return
-    if (!reachable) return waitForConnection(new AppError('network', 'The server does not answer'))
-    // The server is there, but the session may be over
-    forgetRefreshFailure()
     await checkSessionExists()
   } catch (error) {
-    console.error(error)
-  } finally {
-    checking = false
+    const appError = toAppError(error)
+    if (isConnectionError(appError)) waitForConnection(appError)
+    else console.error(appError)
   }
 }
 
@@ -221,7 +223,9 @@ export async function signIn(selectedProfileId: ProfileId, password: string): Pr
 // The server ends the sessions of a player who got a new password. supabase-js drops a session that is gone.
 async function checkSessionExists() {
   const { error } = await supabase.auth.getUser()
-  if (error && isSessionOver(error)) await signOut()
+  if (!error) return
+  if (isSessionOver(error)) return signOut()
+  throw toAppError(error)
 }
 
 // The list changes for everyone at once; a player who is no longer in it goes to the login screen
