@@ -66,6 +66,7 @@ import { startKeeping } from './last-read.ts'
 import { profiles } from './profiles.svelte.ts'
 import { createReloader as createStoreReloader, type Reloader } from './reloader.ts'
 import { rollOutbox, type OutboxRoll } from './roll-outbox.svelte.ts'
+import { tableState } from './table-state.svelte.ts'
 
 const ERROR_VISIBLE_MS = 6000
 export const OFFLINE_ACTION = 'Нет связи с сервером. Это можно будет сделать, когда она вернётся.'
@@ -1094,7 +1095,11 @@ export const gameTable = {
       value,
       label,
       requestId,
-      sceneId: activeSceneId,
+      // From table_state, which every section keeps up to date: the smartphone view reads no scene.
+      // A request keeps its own: the player may have been taken out of that scene by now
+      sceneId:
+        rollRequests.find((request) => request.id === requestId)?.scene_id ??
+        (tableState.loaded ? tableState.activeSceneId : undefined),
     }
     return (await rollOutbox.add(roll)) !== 'refused'
   },

@@ -16,7 +16,7 @@
   import { phone } from '../../stores/phone.svelte.ts'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import { initTableMap, syncTableMap, tableMap } from '../../stores/table-map.svelte.ts'
-  import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
+  import { tableState } from '../../stores/table-state.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
   import ConfirmButton from '../../ui/ConfirmButton.svelte'
   import ConnectionWait from '../../ui/ConnectionWait.svelte'
@@ -80,8 +80,6 @@
 
   // The init functions read store state on their first reload: untracked, so a store change does not re-run
   // them and reset the table (a scene started while the table was open stayed on «Загружаем сцену…»)
-  $effect(() => untrack(() => initTableState()))
-
   $effect(() => {
     const id = profileId
     if (!id) return

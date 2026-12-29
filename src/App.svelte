@@ -6,7 +6,7 @@
   import { initPhone, phone } from './lib/stores/phone.svelte.ts'
   import { initPresence } from './lib/stores/presence.svelte.ts'
   import { profiles } from './lib/stores/profiles.svelte.ts'
-  import { tableState } from './lib/stores/table-state.svelte.ts'
+  import { initTableState, tableState } from './lib/stores/table-state.svelte.ts'
   import { rollOutbox } from './lib/stores/roll-outbox.svelte.ts'
   import { initRouter, router } from './lib/router/router.svelte.ts'
   import { isWindowTooSmall } from './lib/viewport/viewport.svelte.ts'
@@ -49,7 +49,7 @@
     auth.status === 'signed-in' && !auth.entryPending && !isAbout ? auth.profileId : null,
   )
 
-  // Presence, the phone, handouts and the list of players work in every inner section, not only on the table. Untracked: they read their own state
+  // Presence, the phone, handouts, the state of the table and the list of players work in every inner section, not only on the table. Untracked: they read their own state
   $effect(() => {
     const id = presentProfileId
     if (!id) return
@@ -58,7 +58,9 @@
       const stopPresence = initPresence(id)
       const stopPhone = initPhone(id)
       const stopHandouts = initHandouts(id)
+      const stopTableState = initTableState(id)
       return () => {
+        stopTableState()
         stopHandouts()
         stopPhone()
         stopPresence()
@@ -147,7 +149,11 @@
   })
   // What was missed is read at once, before the channels come back
   $effect(() => {
-    if (auth.reconnections) untrack(() => gameTable.refresh())
+    if (auth.reconnections)
+      untrack(() => {
+        tableState.refresh()
+        gameTable.refresh()
+      })
   })
 
   const phoneAvailable = $derived(!isWindowTooSmall())
@@ -163,6 +169,7 @@
   // While the screen of a smartphone is off, events do not arrive
   function refreshWhenVisible() {
     if (!compactProfileId || document.visibilityState !== 'visible') return
+    tableState.refresh()
     if (compactPlayerId) gameTable.refresh()
     phone.refresh()
   }

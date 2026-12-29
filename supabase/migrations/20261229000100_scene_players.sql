@@ -144,6 +144,8 @@ begin
     on conflict do nothing;
   end if;
   delete from public.map_tokens where scene_id = new.id and profile_id <> all (new.player_ids);
+  -- Its label belongs to the scene as well
+  delete from public.roll_requests where scene_id = new.id and profile_id <> all (new.player_ids);
   return null;
 end;
 $$;
@@ -186,6 +188,35 @@ revoke insert (profile_id, value) on public.rolls from authenticated;
 alter policy rolls_read_authenticated on public.rolls
   using (public.plays_in(player_ids) or profile_id = (select public.current_profile_id()));
 
+-- The scene in which the master asked for the roll. An answer may come after the scene, and its label still belongs there.
+-- Empty: asked without a scene. The request goes away with a deleted scene.
+alter table public.roll_requests add column scene_id uuid references public.scenes (id) on delete cascade;
+create index roll_requests_scene_id_idx on public.roll_requests (scene_id);
+
+create or replace function public.request_rolls(p_profile_ids text[], p_label text, p_stat text default null) returns void
+    language plpgsql security definer
+    set search_path to 'pg_catalog', 'public'
+    as $$
+declare
+  v_scene_id uuid;
+  v_player_ids text[];
+begin
+  if not public.is_master() then
+    raise exception 'Only the master can request a roll' using errcode = '42501';
+  end if;
+  -- Locked: a player taken out at the same moment must not keep a request of the scene
+  select id, player_ids into v_scene_id, v_player_ids from public.scenes where status = 'active' for share;
+  if exists (select from unnest(p_profile_ids) as chosen (id) where id <> 'master' and id <> all (v_player_ids)) then
+    raise exception 'The player is not in the scene' using errcode = '55000';
+  end if;
+  -- A new row and a new id: a die thrown for the old request must not close the new one
+  delete from public.roll_requests where profile_id = any (p_profile_ids);
+  insert into public.roll_requests (profile_id, label, stat, scene_id)
+    select id, btrim(p_label), p_stat, v_scene_id from public.profiles
+    where id = any (p_profile_ids) and id <> 'master' and archived_at is null;
+end;
+$$;
+
 -- p_scene_id: the scene the participant saw when they rolled. A roll that waited for the connection may come after it.
 create function public.roll_audience(p_profile_id text, p_scene_id uuid) returns text[]
 language plpgsql stable security definer set search_path = '' as $$
@@ -194,7 +225,7 @@ declare
 begin
   if p_scene_id is not null then
     select player_ids into v_player_ids from public.scenes where id = p_scene_id;
-    -- Deleted since then: whose it was is not known any more
+    -- Deleted since then, or the site does not know the scene: whose roll it was is not known
     if not found then return array[p_profile_id]; end if;
     return v_player_ids;
   end if;
@@ -252,7 +283,7 @@ begin
   end if;
 
   insert into public.rolls (id, profile_id, value, label, stat_value, player_ids)
-    values (v_id, v_profile, p_value, v_label, v_stat_value, public.roll_audience(v_profile, p_scene_id))
+    values (v_id, v_profile, p_value, v_label, v_stat_value, public.roll_audience(v_profile, coalesce(v_request.scene_id, p_scene_id)))
     on conflict (id) do nothing returning * into v_roll;
   if not found then
     -- The same roll sent twice at once

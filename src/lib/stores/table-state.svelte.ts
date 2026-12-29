@@ -1,9 +1,11 @@
+import type { ProfileId } from '../repositories/profiles.ts'
 import { getTableState, type TableState } from '../repositories/table-state.ts'
 import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { forgetScene } from './last-read.ts'
 
 let state = $state<TableState | null>(null)
+let reader: ProfileId | null = null
 let readVersion = 0
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -37,7 +39,11 @@ async function reloadTableState() {
   }
 }
 
-export function initTableState() {
+// Runs in every section, not only on the table: a player taken out of the scene forgets it wherever they are, and a
+// roll from a smartphone knows its scene
+export function initTableState(profileId: ProfileId) {
+  if (reader !== profileId) state = null
+  reader = profileId
   const closeChannel = openChannel(supabase, 'questroom-table-state', {
     listen: (channel) => {
       // The row itself says nothing to a player who has just been taken out of the scene: they may not read it any more
@@ -60,6 +66,7 @@ export function initTableState() {
 }
 
 export const tableState = {
+  refresh: () => void reloadTableState(),
   get loaded() {
     return state !== null
   },

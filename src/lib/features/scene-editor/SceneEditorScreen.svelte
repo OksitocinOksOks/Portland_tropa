@@ -74,7 +74,7 @@
     toPlayerList,
     type PlayerList,
   } from '../table/scene-players.ts'
-  import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
+  import { tableState } from '../../stores/table-state.svelte.ts'
   import { countLabel, formatLongDate, formatRelativeTime, formatShortDate } from './format.ts'
   import type {
     EditorTab,
@@ -635,7 +635,6 @@
   }
 
   onMount(() => {
-    const stopTableState = initTableState()
     void reloadData()
     router.setBeforeLeaveGuard((proceed) => guardLeave(proceed))
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -651,7 +650,6 @@
       clearTimeout(deleteArmTimer)
       router.setBeforeLeaveGuard(null)
       window.removeEventListener('beforeunload', handleBeforeUnload)
-      stopTableState()
       Object.values(assetPreviewUrls).forEach((previewUrl) => URL.revokeObjectURL(previewUrl))
       resetSceneEditorTableStatus()
     }

@@ -104,6 +104,24 @@ test('сцену видит только тот, кто в ней играет, 
   await expect(table(asPlayer)).not.toContainText(title)
   await asPlayer.context().setOffline(false)
 
+  // The same when the player is taken out while another section is open
+  await inPanel(asMaster, PLAYER_ID).click()
+  await expect(table(asPlayer)).toHaveAttribute('data-scene-state', 'active')
+  await expect(table(asPlayer)).toContainText(title)
+  await asPlayer.getByTestId('header-materials-link').click()
+  await expect(asPlayer.getByTestId('materials-screen')).toBeVisible()
+  const isTold = asPlayer.waitForResponse(
+    async (response) => response.url().includes('/rest/v1/table_state') && (await response.text()) === '[]',
+  )
+  await inPanel(asMaster, PLAYER_ID).click()
+  await isTold
+  await asPlayer.context().setOffline(true)
+  await asPlayer.getByTestId('header-table-link').click()
+  await expect(asPlayer.getByTestId('connection-strip')).toBeVisible()
+  await expect(table(asPlayer)).toHaveAttribute('data-scene-state', 'waiting')
+  await expect(table(asPlayer)).not.toContainText(title)
+  await asPlayer.context().setOffline(false)
+
   // Nobody is not a choice: the scene keeps its players
   await inPanel(asMaster, OTHER_PLAYER_ID).click()
   await expect(asMaster.getByTestId('master-panel-players-empty')).toBeVisible()
@@ -145,6 +163,65 @@ test('запуск открывает локацию только участни
   await expect(material(asPlayer, own.title)).toBeVisible()
   await expect(material(asPlayer, foreign.title)).toHaveCount(0)
   expect(await readers(foreign.locationId)).toEqual([OTHER_PLAYER_ID])
+})
+
+test('бросок со смартфона без связи и поздний ответ на запрос остаются в кругу сцены', async ({
+  asMaster,
+  asPlayer,
+}) => {
+  await asPlayer.emulateMedia({ reducedMotion: 'reduce' })
+  await asPlayer.setViewportSize({ width: 390, height: 844 })
+  await asMaster.goto('./#/table')
+  const master = await clientFor(asMaster)
+  const { sceneId } = await addScene(master, [PLAYER_ID])
+  await run(master.rpc('start_scene', { p_scene_id: sceneId }))
+  await run(master.rpc('request_rolls', { p_profile_ids: [PLAYER_ID], p_label: 'e2e поздний ответ' }))
+  cleanup.push(() => master.from('roll_requests').delete().eq('profile_id', PLAYER_ID))
+  const isRead = asPlayer.waitForResponse(
+    async (response) => response.url().includes('/rest/v1/table_state') && (await response.text()).includes(sceneId),
+  )
+  await asPlayer.goto('./#/table')
+  await isRead
+  await asPlayer.getByTestId('compact-tab-roll').click()
+  await expect(asPlayer.getByTestId('roll-request')).toBeVisible()
+
+  // The first roll answers the request, the second one is the player's own
+  await asPlayer.context().setOffline(true)
+  const waiting = asPlayer.locator('[data-roll-id][data-waiting="true"]')
+  await asPlayer.getByTestId('roll-button').click()
+  await expect(waiting).toHaveCount(1)
+  await expect(asPlayer.getByTestId('roll-request')).toHaveCount(0)
+  await asPlayer.getByTestId('roll-button').click()
+  await expect(waiting).toHaveCount(2)
+  const ids = await waiting.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-roll-id')!))
+  await run(master.rpc('complete_active_scene'))
+  await asPlayer.context().setOffline(false)
+  await expect(waiting).toHaveCount(0, { timeout: 20_000 })
+  const rolls = await must(master.from('rolls').select('player_ids').in('id', ids))
+  expect(rolls).toEqual([{ player_ids: [PLAYER_ID] }, { player_ids: [PLAYER_ID] }])
+})
+
+test('доступ к локации меняется, когда среди знающих есть убранный из игры, и он его сохраняет', async ({
+  asMaster,
+}) => {
+  await asMaster.goto('./#/materials')
+  const master = await clientFor(asMaster)
+  const { title, locationId } = await addScene(master, null)
+  await run(master.rpc('set_location_access', { p_location_id: locationId, p_profile_ids: [OTHER_PLAYER_ID] }))
+  // Called by the Edge Function, so the generated types leave it out
+  const untyped = master as unknown as SupabaseClient
+  await run(untyped.rpc('archive_player', { p_id: OTHER_PLAYER_ID }))
+  cleanup.push(() => untyped.rpc('restore_player', { p_id: OTHER_PLAYER_ID, p_icons: [] }))
+  await asMaster.reload()
+  await material(asMaster, title).click()
+  await asMaster.getByTestId('materials-access-toggle').click()
+  await asMaster.locator(`[data-testid="materials-recipient"][data-profile-id="${PLAYER_ID}"]`).click()
+  await asMaster.getByTestId('materials-recipients-save').click()
+  const readers = async () =>
+    (await must(master.from('location_players').select('profile_id').eq('location_id', locationId)))
+      .map((row) => row.profile_id)
+      .sort()
+  await expect.poll(readers).toEqual([PLAYER_ID, OTHER_PLAYER_ID].sort())
 })
 
 test('в редакторе выбирают, кто играет: выбор сохраняется, без игроков сцену не сохранить', async ({ asMaster }) => {

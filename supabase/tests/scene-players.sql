@@ -58,6 +58,8 @@ declare
   v_hidden uuid;
   v_revision text;
   v_seen text[];
+  v_request uuid;
+  v_roll public.rolls;
 begin
   perform pg_temp.act_as('master');
   insert into public.locations (title) values ('Players check') returning id into v_location;
@@ -110,6 +112,20 @@ begin
   perform pg_temp.act_as('player_1');
   assert (select array_agg(value order by value) from public.rolls) = '{2,11,12}', 'rolls for a participant';
 
+  -- ---------- requests of the scene ----------
+  perform pg_temp.act_as('master');
+  assert pg_temp.refused($q$select public.request_rolls('{player_1,player_2}', 'Тайна')$q$) = '55000', 'request to an outsider';
+  update public.scenes set player_ids = '{player_1,player_2}' where id = v_scene;
+  perform public.request_rolls('{player_1,player_2}', 'Тайна');
+  select id into v_request from public.roll_requests where profile_id = 'player_2';
+  update public.scenes set player_ids = '{player_1}' where id = v_scene;
+  assert (select array_agg(profile_id) from public.roll_requests) = '{player_1}', 'the request leaves with the player';
+  -- The page of the removed one may not know yet, and names the scene of the request
+  perform pg_temp.act_as('player_2');
+  perform public.record_roll(17, 'Тайна', null, v_request, gen_random_uuid(), v_scene);
+  perform pg_temp.act_as('player_3');
+  assert (select array_agg(value) from public.rolls) = '{2}', 'the answer of a removed player';
+
   -- ---------- showing a find, adding and removing players ----------
   perform pg_temp.act_as('master');
   perform public.save_handout(v_handout, 'Players check', 'Text', null, null, null, true);
@@ -122,7 +138,7 @@ begin
   perform public.place_map_token(v_map, 'player_2', null, 0.5, 0.5);
   perform pg_temp.act_as('player_2');
   assert cardinality(pg_temp.visible(v_scene, v_map, v_npc)) = 13, 'the added one sees the scene';
-  assert (select array_agg(value) from public.rolls) = '{2}', 'earlier rolls stay closed';
+  assert (select array_agg(value order by value) from public.rolls) = '{2,17}', 'earlier rolls stay closed';
   perform pg_temp.act_as('master');
   assert pg_temp.refused(format('update public.scenes set player_ids = %L where id = %L', '{no_such_player}', v_scene)) = '55000', 'nobody plays any more';
   update public.scenes set player_ids = '{player_1}' where id = v_scene;
@@ -152,10 +168,14 @@ begin
   perform public.record_roll(14, null, null, null, gen_random_uuid(), v_scene);
   perform public.record_roll(15, null, null, null, gen_random_uuid(), gen_random_uuid());
   perform public.record_roll(16);
+  -- Asked in the scene, answered after it, also by a page that names no scene
+  select id into v_request from public.roll_requests;
+  v_roll := public.record_roll(18, null, null, v_request);
+  assert v_roll.label = 'Тайна' and v_roll.player_ids = '{player_1}', 'a late answer: ' || v_roll;
   perform pg_temp.act_as('master');
   perform public.reveal_hidden_roll(v_hidden);
   perform pg_temp.act_as('player_2');
-  assert (select array_agg(value order by value) from public.rolls) = '{2,16}', 'closed rolls stay closed: '
+  assert (select array_agg(value order by value) from public.rolls) = '{2,16,17}', 'closed rolls stay closed: '
     || (select array_agg(value order by value) from public.rolls)::text;
   assert exists (select from public.table_state), 'the table is common again';
 
@@ -170,6 +190,12 @@ begin
   -- ---------- everyone ----------
   update public.scenes set player_ids = null where id = v_copy;
   perform public.start_scene(v_copy);
+  perform public.request_rolls('{player_1,player_3}', 'Удача');
+  perform pg_temp.act_as('player_3');
+  v_roll := public.record_roll(4, null, null, (select id from public.roll_requests));
+  assert v_roll.player_ids is null, 'an answer in a common scene';
+  perform pg_temp.act_as('master');
+  delete from public.roll_requests where true;
   assert (select is_open_to_players from public.location_materials where location_id = v_second_location), 'open to everyone';
   assert not exists (select from public.location_players where location_id = v_second_location), 'the list is not needed any more';
   perform pg_temp.act_as('player_3');
@@ -195,7 +221,7 @@ begin
     perform public.record_roll(1 + n % 20);
   end loop;
   assert (select count(*) from public.rolls where player_ids is null) = 30, 'common rolls';
-  assert (select count(*) from public.rolls where player_ids = '{player_1}') = 5, 'rolls of the scene: '
+  assert (select count(*) from public.rolls where player_ids = '{player_1}') = 7, 'rolls of the scene: '
     || (select count(*) from public.rolls where player_ids = '{player_1}');
 end;
 $$;
@@ -203,6 +229,7 @@ reset role;
 do $$
 begin
   assert not has_function_privilege('anon', 'public.record_roll(integer, text, text, uuid, uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.request_rolls(text[], text, text)', 'execute')
     and not has_function_privilege('authenticated', 'public.roll_audience(text, uuid)', 'execute')
     and not has_function_privilege('authenticated', 'public.open_location_to(uuid, text[])', 'execute')
     and not has_function_privilege('anon', 'public.set_location_access(uuid, text[])', 'execute'), 'grants';

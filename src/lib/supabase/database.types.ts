@@ -1059,6 +1059,7 @@ export type Database = {
           id: string
           label: string
           profile_id: string
+          scene_id: string | null
           stat: string | null
         }
         ComputedFields: never
@@ -1067,6 +1068,7 @@ export type Database = {
           id?: string
           label: string
           profile_id: string
+          scene_id?: string | null
           stat?: string | null
         }
         Update: {
@@ -1074,6 +1076,7 @@ export type Database = {
           id?: string
           label?: string
           profile_id?: string
+          scene_id?: string | null
           stat?: string | null
         }
         Relationships: [
@@ -1082,6 +1085,13 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: true
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "roll_requests_scene_id_fkey"
+            columns: ["scene_id"]
+            isOneToOne: false
+            referencedRelation: "scenes"
             referencedColumns: ["id"]
           },
         ]

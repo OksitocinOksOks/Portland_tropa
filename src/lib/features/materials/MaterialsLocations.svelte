@@ -75,9 +75,10 @@
     picker = picker?.kind === kind && picker.id === id ? null : { kind, id }
   }
 
-  function saveReaders({ id, readers }: MaterialLocation, chosen: ProfileId[]) {
+  // Without the removed players: the server refuses them and keeps their access itself
+  function saveReaders({ id }: MaterialLocation, chosen: ProfileId[]) {
     closePicker()
-    void panel.apply(id, () => setLocationReaders(supabase, id, chosen.length ? toPlayerList(chosen, readers) : []))
+    void panel.apply(id, () => setLocationReaders(supabase, id, chosen.length ? toPlayerList(chosen, null) : []))
   }
 
   const images = $derived<ViewerImage[]>(
