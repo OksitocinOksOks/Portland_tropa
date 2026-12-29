@@ -126,7 +126,11 @@ test('фото из идущей сцены: выбор до загрузки, �
   await expect(thumbs(asMaster)).toHaveCount(1)
   await expect(thumbs(asPlayer)).toHaveCount(1)
 
-  // Two files, one question; players do not see them yet
+  const own = (await thumbs(asPlayer).getAttribute('data-photo-id'))!
+  await expect(asPlayer.getByTestId('photo-viewer')).toHaveAttribute('data-photo-id', own)
+  await expect(asMaster.getByTestId('photo-show-everyone')).toHaveAttribute('data-shown', 'true')
+
+  // Two files, one question. The first replaces the current showing.
   await input.setInputFiles(images)
   await asMaster.getByTestId('photo-target-location').click()
   await expect(thumbs(asMaster)).toHaveCount(3)
@@ -137,16 +141,17 @@ test('фото из идущей сцены: выбор до загрузки, �
     'location',
   ])
   await expect(asMaster.getByTestId('photo-thumb-location')).toHaveCount(2)
-  await expect(thumbs(asPlayer)).toHaveCount(1)
+  await expect(thumbs(asPlayer)).toHaveCount(3)
 
   // Showing opens the photo to players, without the mark of the location
   const [shown] = await must(
     master.from('location_photos').select('id').eq('location_id', location.id).order('sort_order'),
   )
-  await thumb(asMaster, shown.id).click()
+  for (const page of [asMaster, asPlayer]) {
+    await expect(page.getByTestId('photo-viewer')).toHaveAttribute('data-photo-id', shown.id)
+  }
   await expect(asMaster.getByTestId('photo-move-to-location')).toHaveCount(0)
-  await asMaster.getByTestId('photo-show-everyone').click()
-  await expect(asPlayer.getByTestId('photo-viewer').locator('img')).toBeVisible()
+  await expect(thumb(asPlayer, shown.id)).toHaveAttribute('aria-pressed', 'true')
   await expect(thumb(asPlayer, shown.id)).toBeVisible()
   await expect(asPlayer.getByTestId('photo-thumb-location')).toHaveCount(0)
   await expect(thumb(asPlayer, shown.id)).not.toHaveAttribute('data-photo-source')
@@ -156,10 +161,9 @@ test('фото из идущей сцены: выбор до загрузки, �
   await asMaster.getByTestId('master-panel-toggle').click()
   await asMaster.locator(`[data-photo-id="${shown.id}"] [data-testid="master-panel-photo-visibility"]`).click()
   await expect(asPlayer.getByTestId('photo-viewer')).toHaveCount(0)
-  await expect(thumbs(asPlayer)).toHaveCount(1)
+  await expect(thumbs(asPlayer)).toHaveCount(2)
 
   // The photo of the scene moves to the location while everyone looks at it
-  const own = (await thumbs(asPlayer).getAttribute('data-photo-id'))!
   await thumb(asMaster, own).click()
   await asMaster.getByTestId('photo-show-everyone').click()
   await expect(asPlayer.getByTestId('photo-viewer')).toBeVisible()
@@ -174,12 +178,44 @@ test('фото из идущей сцены: выбор до загрузки, �
   await expect(asMaster.getByTestId('photo-show-everyone')).toHaveAttribute('data-shown', 'true')
   expect(await must(master.storage.from('scene-photos').list(`scenes/${location.sceneIds[0]}`))).toHaveLength(0)
 
-  // The other scene of the location has them all, and the players the opened one
+  // The other scene of the location has them all, and players see both open photos
   await run(master.rpc('complete_active_scene'))
   await run(master.rpc('start_scene', { p_scene_id: location.sceneIds[1] }))
   await expect(thumbs(asMaster)).toHaveCount(3)
-  await expect(thumbs(asPlayer)).toHaveCount(1)
+  await expect(thumbs(asPlayer)).toHaveCount(2)
   await expect(thumb(asPlayer, own)).toBeVisible()
+})
+
+test('первое фото с галочкой остаётся в ленте до перезагрузки, закрытие переживает уход со стола', async ({
+  asMaster,
+  asPlayer,
+}) => {
+  await Promise.all([asMaster.goto('./#/table'), asPlayer.goto('./#/table')])
+  const master = await clientFor(asMaster)
+  const location = await addLocation(master, 2)
+  await run(master.rpc('start_scene', { p_scene_id: location.sceneIds[0] }))
+  for (const page of [asMaster, asPlayer]) await expect(page.getByTestId('map-empty')).toBeVisible()
+  await asMaster.getByTestId('photo-add-input').setInputFiles(await drawImage(asMaster, 'darkslategray'))
+  await asMaster.getByTestId('photo-target-skip-showing').click()
+  await asMaster.getByTestId('photo-target-location').click()
+  await expect(asMaster.getByTestId('photo-add')).toBeEnabled()
+  for (const page of [asMaster, asPlayer]) {
+    await expect(thumbs(page)).toHaveCount(1)
+    await expect(page.getByTestId('map-empty')).toBeVisible()
+  }
+  await asPlayer.reload()
+  const viewer = asPlayer.getByTestId('photo-viewer')
+  await expect(viewer).toBeVisible()
+  await asPlayer.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await asPlayer.getByTestId('header-characters-link').click()
+  await expect(asPlayer.getByTestId('table-screen')).toHaveCount(0)
+  await asPlayer.getByTestId('header-table-link').click()
+  await expect(thumbs(asPlayer)).toHaveCount(1)
+  await expect(asPlayer.getByTestId('map-empty')).toBeVisible()
+  await run(master.rpc('complete_active_scene'))
+  await run(master.rpc('start_scene', { p_scene_id: location.sceneIds[1] }))
+  await expect(viewer).toBeVisible()
 })
 
 test('фото локации в «Материалах»: загрузка, подпись, порядок, доступ и удаление', async ({ asMaster, asPlayer }) => {
@@ -337,7 +373,7 @@ test('скрыть фото, пока оно переносится в лока�
       await route.continue()
     },
   )
-  await thumb(asMaster, id).click()
+  await expect(asMaster.getByTestId('photo-show-everyone')).toHaveAttribute('data-shown', 'true')
   const move = asMaster.getByTestId('photo-move-to-location')
   await move.click()
   await move.click()

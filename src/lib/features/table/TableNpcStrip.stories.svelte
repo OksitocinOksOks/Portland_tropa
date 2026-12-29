@@ -14,6 +14,7 @@
       ],
       isMaster: false,
       assets: { url: () => null },
+      onleaveambush: () => {},
       onreveal: () => {},
     },
   })

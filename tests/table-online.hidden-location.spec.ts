@@ -230,3 +230,30 @@ test('редактор: карта идущей сцены, которая не 
   await expect(asMaster.getByTestId('scene-editor-map-visibility')).toHaveAttribute('aria-pressed', 'true')
   expect((await access(client, scene)).map).toBe(true)
 })
+
+test('скрытая карта оставляет игроку первое доступное фото, мастеру карту', async ({ asMaster, asPlayer }) => {
+  await Promise.all([asMaster.goto('./#/table'), asPlayer.goto('./#/table')])
+  const client = await clientFor(asMaster)
+  const { sceneId } = await addScene(client)
+  const id = crypto.randomUUID()
+  await run(
+    client.from('scene_photos').insert([
+      {
+        id: crypto.randomUUID(),
+        scene_id: sceneId,
+        storage_path: `scenes/${sceneId}/hidden.webp`,
+        sort_order: 0,
+        hidden: true,
+      },
+      { id, scene_id: sceneId, storage_path: `scenes/${sceneId}/visible.webp`, sort_order: 1, hidden: false },
+    ]),
+  )
+  await run(client.rpc('start_scene', { p_scene_id: sceneId }))
+  await expect(asMaster.getByTestId('map-tag')).toHaveAttribute('data-hidden', 'true')
+  const viewer = asPlayer.getByTestId('photo-viewer')
+  await expect(viewer).toHaveAttribute('data-photo-id', id)
+  await asMaster.getByTestId('master-panel-toggle').click()
+  await asMaster.getByTestId('master-panel-map-visibility').click()
+  await expect(viewer).toHaveCount(0)
+  await expect(asPlayer.getByTestId('map-tag')).toBeVisible()
+})

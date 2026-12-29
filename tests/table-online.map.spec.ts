@@ -211,6 +211,7 @@ test('NPC в засаде виден только мастеру, пока он 
   const owner = `npc:${npcId}`
   const strip = (page: Page) => page.locator(`[data-testid="npc-strip-item"][data-npc-id="${npcId}"]`)
   await expect(strip(asMaster)).toHaveAttribute('data-ambush', 'true')
+  await expect(strip(asMaster).getByTestId('npc-strip-leave-ambush')).toBeVisible()
   await dragToMap(asMaster, owner)
   await expect(token(asMaster, owner)).toBeVisible()
   await expect.poll(() => placeOf(player, 'npc_id', npcId)).toBeNull()
