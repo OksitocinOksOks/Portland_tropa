@@ -325,7 +325,7 @@ export async function createScenePhoto(
   sceneId: string,
   file: File,
   photos: TablePhoto[],
-): Promise<void> {
+): Promise<string> {
   const photoId = crypto.randomUUID()
   const extension = file.type === 'image/webp' ? 'webp' : 'jpg'
   const path = `scenes/${sceneId}/${photoId}.${extension}`
@@ -350,6 +350,7 @@ export async function createScenePhoto(
     await client.storage.from('scene-photos').remove([path])
     throw error
   }
+  return photoId
 }
 
 // null takes the photo off everyone's screen. Showing also opens a hidden photo to players.

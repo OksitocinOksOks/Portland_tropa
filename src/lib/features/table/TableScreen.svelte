@@ -62,7 +62,8 @@
   const assets = new TableAssetUrls()
 
   // What stands in the place of the map here: one of the two at most
-  let openPhotoId = $state<string | null>(null)
+  let photoView = $state.raw<{ id: string; automatic: boolean } | null>(null)
+  const openPhotoId = $derived(photoView?.id ?? null)
   let openHandoutId = $state<string | null>(null)
   let panelOpen = $state(false)
   const masterPanel = new MasterPanelState(untrack(() => isMaster))
@@ -156,7 +157,7 @@
     }
     // The scene that has just ended may stay here a little longer than its question comes
     if (data && data.scene.id !== playedLocation?.sceneId) playedLocation = null
-    if (openPhotoId && data && !openPhoto) openPhotoId = null
+    if (photoView && data && (!openPhoto || (photoView.automatic && selectedMap))) photoView = null
   })
 
   $effect(() => {
@@ -165,12 +166,12 @@
   })
 
   function closeView() {
-    openPhotoId = null
+    photoView = null
     openHandoutId = null
   }
 
-  function openPhotoView(photoId: string) {
-    openPhotoId = photoId
+  function openPhotoView(photoId: string, automatic = false) {
+    photoView = { id: photoId, automatic }
     openHandoutId = null
   }
 
@@ -207,11 +208,14 @@
       : scene.shown_handout_id
         ? { kind: 'handout', id: scene.shown_handout_id, at: scene.shown_handout_at }
         : null
+    if (!selectedMap && gameTable.checkFirstPhoto(scene.id) && !shown && photos[0]) {
+      openPhotoView(photos[0].id, true)
+    }
     const change = gameTable.noteShowing(shown)
     if (!change) return
     if (shown?.kind === 'photo') openPhotoView(shown.id)
     else if (shown) {
-      openPhotoId = null
+      photoView = null
       openHandoutId = shown.id
     } else if (change.previous?.id === untrack(() => openPhotoId ?? openHandoutId)) closeView()
   })
@@ -319,7 +323,7 @@
     }
   }
 
-  async function addPhotos(source: PhotoTarget['source']) {
+  async function addPhotos(source: PhotoTarget['source'], showFirst: boolean) {
     if (!chosenPhotos) return
     const { files, target } = chosenPhotos
     chosenPhotos = null
@@ -327,7 +331,8 @@
     for (const file of files) {
       try {
         const prepared = await prepareImage(file, PHOTO_IMAGE_LIMIT)
-        if (!(await gameTable.addPhoto(prepared, { source, ...target }))) break
+        if (!(await gameTable.addPhoto(prepared, { source, ...target }, showFirst))) break
+        showFirst = false
       } catch (error) {
         // A file that is not a picture does not stop the others
         if (error instanceof ImageProcessingError) gameTable.showMessage(error.message)
@@ -420,6 +425,7 @@
           role="dialog"
           aria-label="Фото: {openPhoto.caption || openPhotoIndex + 1}"
           data-testid="photo-viewer"
+          data-photo-id={openPhoto.id}
         >
           {#if openPhotoUrl}<img class="table-view-image" src={openPhotoUrl} alt={openPhoto.caption} />{/if}
           <div class="table-view-tag">
@@ -543,6 +549,7 @@
             {isMaster}
             {offline}
             {assets}
+            onleaveambush={(npcId) => void gameTable.setNpcOnTable(npcId, true, false)}
             onreveal={(npcId, revealed) => void gameTable.setNpcRevealed(npcId, revealed)}
           />
         {/if}
@@ -574,7 +581,7 @@
   <TablePhotoTarget
     count={chosenPhotos.files.length}
     locationTitle={chosenPhotos.locationTitle}
-    onchoose={(source) => void addPhotos(source)}
+    onchoose={addPhotos}
     onclose={() => (chosenPhotos = null)}
   />
 {/if}

@@ -180,6 +180,7 @@ export interface TableShowing {
 }
 // The last showing this participant has seen. Outlives the table, so that what they have closed does not open again
 // when they come back from another section.
+let checkedFirstPhoto: { profileId: ProfileId; sceneId: string } | null = null
 let seenShowing: { profileId: ProfileId; showing: TableShowing | null } | null = null
 let errorMessage = $state('')
 let errorTimer: ReturnType<typeof setTimeout> | undefined
@@ -623,6 +624,7 @@ function openGameTable(currentProfileId: ProfileId) {
 // TableScreen passes table_state here: a new active scene, map or line means a fresh scene read
 export function syncActiveScene(sceneId: string | null) {
   if (sceneId !== activeSceneId) {
+    if (checkedFirstPhoto?.sceneId !== sceneId) checkedFirstPhoto = null
     activeSceneId = sceneId
     sceneData = null
     sceneLoaded = sceneId === null
@@ -978,6 +980,14 @@ export const gameTable = {
     if (revealQueues.get(npcId) === queued) revealQueues.delete(npcId)
   },
 
+  // Consume the initial view even for an empty strip. Later uploads may explicitly opt out of showing.
+  checkFirstPhoto(sceneId: string): boolean {
+    if (!profileId || (checkedFirstPhoto?.profileId === profileId && checkedFirstPhoto.sceneId === sceneId))
+      return false
+    checkedFirstPhoto = { profileId, sceneId }
+    return true
+  },
+
   // Tells whether the showing has started or ended since this participant last saw the table.
   // Returns the previous showing, or null when nothing has changed.
   noteShowing(showing: TableShowing | null): { previous: TableShowing | null } | null {
@@ -1000,12 +1010,18 @@ export const gameTable = {
     )
   },
 
-  // Resolves to false if the photo was not saved
-  async addPhoto(file: File, { source, sceneId, locationId }: PhotoTarget): Promise<boolean> {
+  // Only uploads from the table grant immediate access to location photos.
+  async addPhoto(file: File, { source, sceneId, locationId }: PhotoTarget, showImmediately: boolean): Promise<boolean> {
     const photos = (sceneData?.photos ?? []).filter((photo) => photo.source === source)
     return write(async () => {
-      if (source === 'location') await addLocationPhoto(supabase, locationId, file, photos)
-      else await createScenePhoto(supabase, sceneId, file, photos)
+      if (source === 'location') {
+        const photo = await addLocationPhoto(supabase, locationId, file, photos)
+        if (showImmediately && activeSceneId === sceneId) await showLocationPhoto(supabase, photo.id)
+        else await setLocationPhotoOpen(supabase, photo.id, true)
+      } else {
+        const id = await createScenePhoto(supabase, sceneId, file, photos)
+        if (showImmediately && activeSceneId === sceneId) await showScenePhoto(supabase, id)
+      }
     }, reloaders.scene)
   },
 
