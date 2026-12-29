@@ -1,6 +1,6 @@
 import { listProfiles, type ProfileId } from '../repositories/profiles.ts'
 import { onConnectionDoubt } from '../supabase/connection.ts'
-import { forgetRefreshFailure, hasStoredSession, supabase } from '../supabase/client.ts'
+import { forgetRefreshFailure, hasStoredSession, isServerReachable, supabase } from '../supabase/client.ts'
 import { AppError, isSessionOver, toAppError } from '../supabase/errors.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { profiles, setProfiles } from './profiles.svelte.ts'
@@ -17,7 +17,7 @@ let connectionError = $state<AppError | null>(null)
 let entryPending = $state(false)
 // The server has answered to this session since the page was opened
 let verified = $state(false)
-let verifying = 0
+let checking = false
 // Grows when the connection is back. The section under the message stays with everything typed in it, and a screen
 // that does not repeat its reads by itself reads again
 let reconnections = $state(0)
@@ -59,7 +59,25 @@ function waitForConnection(error: AppError) {
 function checkConnection(error?: AppError) {
   if (status !== 'signed-in' || connectionError) return
   if (error) waitForConnection(error)
-  else if (!verifying) void verify(false)
+  else if (!checking) void askServer()
+}
+
+// The participants are not read here: the sections that follow the list would read again, fail again and start the
+// next check, in a loop
+async function askServer() {
+  checking = true
+  try {
+    const reachable = await isServerReachable()
+    if (status !== 'signed-in' || connectionError) return
+    if (!reachable) return waitForConnection(new AppError('network', 'The server does not answer'))
+    // The server is there, but the session may be over
+    forgetRefreshFailure()
+    await checkSessionExists()
+  } catch (error) {
+    console.error(error)
+  } finally {
+    checking = false
+  }
 }
 
 export async function loadProfiles(): Promise<void> {
@@ -115,17 +133,10 @@ export function initAuth() {
   }
 }
 
-export function verifySession(): Promise<void> {
-  return verify(true)
-}
-
-// A check after a failed request leaves the list as it is: the sections that follow the list would read again, fail
-// again and start the next check, in a loop
-async function verify(updatesProfiles: boolean): Promise<void> {
+export async function verifySession(): Promise<void> {
   const version = ++verificationVersion
   clearTimeout(retryTimer)
   forgetRefreshFailure()
-  verifying += 1
   try {
     const user = supabase.auth.getUser()
     // While the connection is lost, one attempt is one request: the list is read only after an answer
@@ -148,7 +159,7 @@ async function verify(updatesProfiles: boolean): Promise<void> {
     }
     if (!listResult.list) throw listResult.error
     const { list } = listResult
-    if (updatesProfiles) setProfiles(list)
+    setProfiles(list)
 
     const email = userResult.data.user.email?.toLowerCase()
     const matchedProfileId = list.find((profile) => profile.email === email && !profile.isArchived)?.id
@@ -163,12 +174,7 @@ async function verify(updatesProfiles: boolean): Promise<void> {
     status = 'signed-in'
   } catch (error) {
     if (version !== verificationVersion) return
-    const appError = toAppError(error)
-    // The answer says nothing about the session. A page that works goes on: its next failure asks again
-    if (!updatesProfiles && !isConnectionError(appError)) console.error(error)
-    else waitForConnection(appError)
-  } finally {
-    verifying -= 1
+    waitForConnection(toAppError(error))
   }
 }
 

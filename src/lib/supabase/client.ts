@@ -1,10 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { isConnectionKnownLost, reportConnectionDoubt } from './connection.ts'
+import { isConnectionKnownLost, reportConnectionDoubt, reportRequestFailure, reportServerAnswer } from './connection.ts'
 import type { Database } from './database.types.ts'
 import { toAppError } from './errors.ts'
 
 // Requests that hang longer than this count as "no connection" (state 7)
 const TIMEOUT_MS = 10000
+const PROBE_TIMEOUT_MS = 3000
+// A silent loss of the connection shows on an idle page only when a heartbeat of Realtime stays without an answer:
+// after two intervals at the latest
+const HEARTBEAT_INTERVAL_MS = 10000
 
 // The supabase-js default key, spelled out so the session store can see a saved session without waiting for
 // getSession: with an expired token and no network, getSession retries the refresh for up to 30 s.
@@ -22,6 +26,23 @@ export function hasStoredSession(): boolean {
 // connection is there again. Everyone who asks here has made a pause already.
 export function forgetRefreshFailure() {
   supabase.auth['lastRefreshFailure'] = null
+}
+
+// Can the server be reached right now? Asked past the client: no token to wait for, no repeats, no report of its own.
+// A tiny read of the database, so that a stopped one counts too. It carries the saved token as it is: nothing goes out
+// as a guest's while a session is saved, and a refusal of an expired token is an answer as well
+export async function isServerReachable(): Promise<boolean> {
+  try {
+    const token = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null')?.access_token
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/profiles?select=id&limit=1`, {
+      headers: { apikey: PUBLISHABLE_KEY, ...(token && { Authorization: `Bearer ${token}` }) },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    })
+    return response.status < 500
+  } catch {
+    return false
+  }
 }
 
 // Without a token supabase-js sends the request as a guest's. While a session is saved this means that the token has
@@ -57,7 +78,7 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
   PUBLISHABLE_KEY,
   {
     auth: { storageKey: AUTH_STORAGE_KEY },
-    realtime: { accessToken: getRealtimeToken },
+    realtime: { accessToken: getRealtimeToken, heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS },
     global: {
       fetch: async (url: RequestInfo | URL, init: RequestInit = {}) => {
         if (isGuestRequestOfParticipant(url, init)) {
@@ -74,11 +95,12 @@ export const supabase: SupabaseClient<Database> = createClient<Database>(
         try {
           const response = await fetch(url, { ...init, signal })
           if (response.status >= 500) reportConnectionDoubt()
+          else reportServerAnswer()
           return response
         } catch (error) {
           // Aborted by the caller: says nothing about the connection
           if (init.signal?.aborted) throw error
-          reportConnectionDoubt()
+          reportRequestFailure(String(url instanceof Request ? url.url : url))
           // postgrest-js repeats a failed read three times by itself. While the connection is known to be lost that
           // only multiplies the requests: with this name it does not
           if (isConnectionKnownLost()) throw new DOMException(String(error), 'AbortError')

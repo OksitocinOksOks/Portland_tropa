@@ -6,9 +6,11 @@ export async function mockRealtime(page: Page) {
   const closers: (() => void)[] = []
   const emitters: ((table: string, record: Record<string, unknown>, type: string) => void)[] = []
 
+  let silent = false
+
   function serve(socket: WebSocketRoute) {
     socket.onMessage((raw) => {
-      if (typeof raw !== 'string') return
+      if (silent || typeof raw !== 'string') return
       // Phoenix protocol, both serializers: objects (1.0.0) and arrays (2.0.0)
       const message = JSON.parse(raw)
       const isArray = Array.isArray(message)
@@ -51,6 +53,10 @@ export async function mockRealtime(page: Page) {
 
   await page.routeWebSocket(/\/realtime\/v1\/websocket/, serve)
   return {
+    // Nothing is answered any more, not even heartbeats: the connection is gone without a word
+    silence() {
+      silent = true
+    },
     insert(table: string, record: Record<string, unknown>) {
       for (const emit of emitters) emit(table, record, 'INSERT')
     },
