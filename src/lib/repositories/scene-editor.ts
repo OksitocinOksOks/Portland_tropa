@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Tables, TablesInsert, TablesUpdate } from '../supabase/database.types.ts'
 import { AppError, isWriteRefused, toAppError } from '../supabase/errors.ts'
 import type { LocationPhoto } from './location-photos.ts'
-import type { LocationMap, LocationRow } from './locations.ts'
+import { readersOf, type LocationAccessRow, type LocationMap, type LocationRow } from './locations.ts'
 
 // alias is the dossier alias (computed field public.alias(npcs)): shown when the full name is empty
 export type SceneEditorNpc = Tables<'npcs'> & { alias: string }
@@ -17,6 +17,8 @@ export type SceneEditorAssetBucket =
 export interface SceneEditorData {
   locations: LocationRow[]
   maps: LocationMap[]
+  // Who knows the location in «Материалы», null for everyone
+  locationReaders: Map<string, string[] | null>
   npcs: SceneEditorNpc[]
   npcNotes: Map<string, string>
   scenes: SceneEditorScene[]
@@ -36,6 +38,8 @@ const KNOWN_SERVER_MESSAGES: [string, string][] = [
   ['Only a ready scene can be started', 'Запустить можно только готовую сцену.'],
   ['Only a completed scene can be restored', 'Восстановить можно только завершённую сцену.'],
   ['Scene history snapshot is missing', 'Снимок истории сцены не найден.'],
+  ['Nobody plays in the scene', 'В сцене никто не играет. Выбери хотя бы одного игрока.'],
+  ['The player is not in the scene', 'Этот игрок не играет в сцене.'],
   ['Scene not found', 'Сцена не найдена.'],
   ['The location of this scene is deleted', 'Локация этой сцены удалена, восстановить её нельзя.'],
   ['An active scene cannot be copied', 'Активную сцену нельзя скопировать. Сначала заверши её на игровом столе.'],
@@ -127,7 +131,12 @@ export async function loadSceneEditorData(client: SupabaseClient<Database>): Pro
     sceneNpcs,
     ambushes,
   ] = await Promise.all([
-    unwrap<LocationRow[]>(client.from('locations').select('*').order('title')),
+    unwrap<(LocationRow & LocationAccessRow)[]>(
+      client
+        .from('locations')
+        .select('*, location_materials(is_open_to_players), location_players(profile_id)')
+        .order('title'),
+    ),
     unwrap<LocationMap[]>(client.from('location_maps').select('*').order('sort_order')),
     unwrap<SceneEditorNpc[]>(client.from('npcs').select('*, alias').order('name')),
     unwrap<Pick<Tables<'npc_notes'>, 'npc_id' | 'content'>[]>(client.from('npc_notes').select('npc_id, content')),
@@ -146,6 +155,7 @@ export async function loadSceneEditorData(client: SupabaseClient<Database>): Pro
   return {
     locations,
     maps,
+    locationReaders: new Map(locations.map((location) => [location.id, readersOf(location)])),
     npcs,
     npcNotes: new Map(npcNotes.map((note) => [note.npc_id, note.content])),
     scenes,

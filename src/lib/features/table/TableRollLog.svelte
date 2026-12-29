@@ -89,7 +89,7 @@
                   <span class="rolls-log-label">Скрыт</span>
                   <ConfirmButton
                     tone="default"
-                    label="Открыть всем"
+                    label={gameTable.activeScene?.scene.player_ids ? 'Открыть участникам' : 'Открыть всем'}
                     question="Точно?"
                     disabled={auth.connectionError !== null}
                     data-testid="roll-reveal"

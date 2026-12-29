@@ -4,21 +4,26 @@
   import {
     listLocationScenes,
     listMaterialLocations,
-    setLocationOpen,
+    setLocationReaders,
     type LocationScene,
     type MaterialLocation,
   } from '../../repositories/locations.ts'
+  import type { ProfileId } from '../../repositories/profiles.ts'
   import { MaterialsFeed } from '../../stores/materials-feed.svelte.ts'
   import { supabase } from '../../supabase/client.ts'
   import { countLabel } from '../scene-editor/format.ts'
   import { editorPlace } from '../scene-editor/editor-place.svelte.ts'
+  import { activeIn, toPlayerList } from '../table/scene-players.ts'
   import type { TableAssetUrls } from '../table/table-assets.svelte.ts'
   import type { LeaveGuard } from './leave-guard.svelte.ts'
   import MaterialsBrowser from './MaterialsBrowser.svelte'
   import MaterialsImageViewer, { type ViewerImage } from './MaterialsImageViewer.svelte'
   import MaterialsLocationForm from './MaterialsLocationForm.svelte'
   import MaterialsLocationView from './MaterialsLocationView.svelte'
+  import MaterialsRecipients from './MaterialsRecipients.svelte'
+  import MaterialsTool from './MaterialsTool.svelte'
   import { MaterialsPanel } from './panel.svelte.ts'
+  import { describeLocationReaders, isLocationOpen } from './recipients.ts'
 
   interface Props {
     isMaster: boolean
@@ -56,6 +61,25 @@
   const scenes = $derived(feed.data?.scenes ?? [])
   const current = $derived(locations.find((location) => location.id === panel.id))
 
+  // The open choice of players: under the header or in the list
+  let picker = $state.raw<{ kind: 'view' | 'row'; id: string } | null>(null)
+  // Another location or the form takes the place of the one the choice was about
+  $effect(() => {
+    void panel.openings
+    picker = null
+  })
+  const closePicker = () => (picker = null)
+
+  function togglePicker(kind: 'view' | 'row', id: string) {
+    if (panel.isSaving(id)) return
+    picker = picker?.kind === kind && picker.id === id ? null : { kind, id }
+  }
+
+  function saveReaders({ id, readers }: MaterialLocation, chosen: ProfileId[]) {
+    closePicker()
+    void panel.apply(id, () => setLocationReaders(supabase, id, chosen.length ? toPlayerList(chosen, readers) : []))
+  }
+
   const images = $derived<ViewerImage[]>(
     current
       ? [
@@ -82,8 +106,9 @@
   const accessText = $derived.by(() => {
     if (!current) return undefined
     const { maps, photos } = current
+    const isOpen = isLocationOpen(current)
     if (!maps.length && !photos.length) {
-      return current.isOpen ? 'Игроки видят название и описание' : 'Когда откроешь, игроки увидят название и описание'
+      return isOpen ? 'Игроки видят название и описание' : 'Когда откроешь, игроки увидят название и описание'
     }
     const countOpen = (items: { is_open_to_players: boolean }[]) =>
       items.filter((item) => item.is_open_to_players).length
@@ -92,10 +117,10 @@
         ...(maps.length ? [`${countLabel(countOpen(maps), ['карту', 'карты', 'карт'])} из ${maps.length}`] : []),
         ...(photos.length ? [`${countOpen(photos)} фото из ${photos.length}`] : []),
       ].join(' и ')
-      return current.isOpen ? `Игроки видят ${counts}` : `Когда откроешь, игроки увидят ${counts}`
+      return isOpen ? `Игроки видят ${counts}` : `Когда откроешь, игроки увидят ${counts}`
     }
     const hidden = [...(maps.length ? ['карты'] : []), ...(photos.length ? ['фото'] : [])].join(' и ')
-    return current.isOpen
+    return isOpen
       ? `${hidden[0].toUpperCase()}${hidden.slice(1)} игроки не видят`
       : `Когда откроешь, ${hidden} останутся скрыты`
   })
@@ -108,6 +133,17 @@
   }
 </script>
 
+{#snippet readersPicker(location: MaterialLocation, inline: boolean)}
+  <MaterialsRecipients
+    title="Кто знает локацию"
+    {inline}
+    initial={activeIn(location.readers)}
+    submitLabel={() => 'Сохранить доступ'}
+    onsubmit={(ids) => saveReaders(location, ids)}
+    onclose={closePicker}
+  />
+{/snippet}
+
 <MaterialsBrowser
   {isMaster}
   {panel}
@@ -115,7 +151,13 @@
     id: location.id,
     title: location.title,
     url: coverUrl(location),
-    isOpen: location.isOpen,
+    isOpen: isLocationOpen(location),
+    tags: isMaster && location.readers && isLocationOpen(location) ? [describeLocationReaders(location)] : [],
+    eye: {
+      label: 'Кому открыть',
+      title: `${describeLocationReaders(location)}. Нажми, чтобы выбрать, кому открыть`,
+      busy: panel.isSaving(location.id),
+    },
   }))}
   loaded={feed.data !== null}
   failed={feed.failed}
@@ -130,10 +172,32 @@
   }}
   emptyIcon="place"
   {accessText}
-  onaccess={(id, isOpen) => setLocationOpen(supabase, id, isOpen)}
+  onpick={(id) => togglePicker('row', id)}
   onretry={feed.retry}
   {tabs}
 >
+  {#snippet row(item)}
+    {@const location = picker?.kind === 'row' && picker.id === item.id && locations.find(({ id }) => id === item.id)}
+    {#if location}{@render readersPicker(location, true)}{/if}
+  {/snippet}
+  {#snippet tools()}
+    {#if isMaster && current}
+      {@const isOpen = isLocationOpen(current)}
+      <MaterialsTool
+        icon={isOpen ? 'eye' : 'eye-off'}
+        label="Кому открыть"
+        lit={isOpen}
+        title={describeLocationReaders(current)}
+        text={accessText}
+        hint="Нажми, чтобы выбрать, кому открыть"
+        busy={panel.isSaving(current.id)}
+        expanded={picker?.kind === 'view'}
+        testId="materials-access"
+        onpress={() => togglePicker('view', current.id)}
+      />
+      {#if picker?.kind === 'view'}{@render readersPicker(current, false)}{/if}
+    {/if}
+  {/snippet}
   {#snippet view()}
     {#if current}<MaterialsLocationView
         location={current}

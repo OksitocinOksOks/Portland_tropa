@@ -656,6 +656,9 @@ test('права в базе: игрок не пишет чужой бросок
 
   const foreignRoll = await player.from('rolls').insert({ profile_id: 'master', value: 20 })
   expect(foreignRoll.error).not.toBeNull()
+  // Not their own either: only record_roll knows who may see it
+  const ownRoll = await player.from('rolls').insert({ profile_id: PLAYER_ID, value: 20 })
+  expect(ownRoll.error).not.toBeNull()
   const npcStat = await player.rpc('set_npc_stat', { p_npc_id: npcId, p_stat: 'sleep', p_value: 1 })
   expect(npcStat.error).not.toBeNull()
   const message = await player.from('phone_messages').insert({ recipient_profile_id: PLAYER_ID, body: 'e2e' })

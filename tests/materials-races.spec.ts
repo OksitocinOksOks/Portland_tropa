@@ -36,6 +36,7 @@ async function mockMaterials(page: Page) {
         title: `Локация ${number}`,
         location_maps: [1, 2, 3].map((map) => createMap(number, map)),
         location_photos: [],
+        location_players: [] as { profile_id: string }[],
         location_master_notes: null as { content: string } | null,
       },
     })),
@@ -85,13 +86,17 @@ async function mockMaterials(page: Page) {
     map.is_open_to_players = isOpen
     await route.fulfill({ status: 204 })
   })
-  await page.route(/\/rest\/v1\/location_materials\?.*location_id=eq/, async (route) => {
-    const id = new URL(route.request().url()).searchParams.get('location_id')?.replace('eq.', '')
+  await page.route('**/rest/v1/rpc/set_location_access', async (route) => {
+    const { p_location_id: id, p_profile_ids: players } = route.request().postDataJSON() as {
+      p_location_id: string
+      p_profile_ids: string[] | null
+    }
     await pass('open')
     if (state.failOpening) return route.fulfill({ status: 400, json: { message: 'Refused' } })
     const row = state.locations.find((item) => item.location_id === id)!
-    Object.assign(row, route.request().postDataJSON())
-    await route.fulfill({ json: { location_id: id } })
+    row.is_open_to_players = players === null
+    row.locations.location_players = (players ?? []).map((profile_id) => ({ profile_id }))
+    await route.fulfill({ status: 204 })
   })
   await page.route('**/rest/v1/rpc/save_location', async (route) => {
     const { p_id, p_title: title, p_description: description, p_notes: notes } = route.request().postDataJSON()
@@ -135,6 +140,12 @@ async function editLocation(page: Page) {
   await card(page, 0).click()
   await page.getByTestId('materials-edit').click()
   await expect(page.getByTestId('materials-map-label')).toHaveCount(3)
+}
+
+// «Все» in the open choice of players, there is one at a time
+async function chooseEveryone(page: Page) {
+  await page.locator('[data-testid="materials-recipient"][data-profile-id="all"]').click()
+  await page.getByTestId('materials-recipients-save').click()
 }
 
 test('Many cards scroll and keep their shape', async ({ asMaster: page }) => {
@@ -362,6 +373,7 @@ test('The eye opens a location from the header and from the list', async ({ asMa
   await page.getByTestId('materials-access-toggle').hover()
   await expect(tooltip).toBeVisible()
   await page.getByTestId('materials-access-toggle').click()
+  await chooseEveryone(page)
   await expect(page.getByTestId('materials-access')).toHaveAttribute('data-lit', 'true')
   await expect(listItem(page, 0)).toHaveAttribute('data-open', 'true')
   await page.getByTestId('materials-view-title').hover()
@@ -374,12 +386,14 @@ test('The eye opens a location from the header and from the list', async ({ asMa
 
   // Another location, without leaving this one
   await listItem(page, 1).getByTestId('materials-list-access').click()
+  await chooseEveryone(page)
   await expect(listItem(page, 1)).toHaveAttribute('data-open', 'true')
   await expect(page.getByTestId('materials-view')).toHaveAttribute('data-location-id', 'location-1')
   expect(state.locations.map((row) => row.is_open_to_players)).toEqual([true, true])
 
   state.failOpening = true
   await listItem(page, 1).getByTestId('materials-list-access').click()
+  await chooseEveryone(page)
   await expect(page.getByTestId('materials-view-message')).toBeVisible()
   await expect(listItem(page, 1)).toHaveAttribute('data-open', 'true')
 })
@@ -389,11 +403,12 @@ test('The list next to a form does not touch its unsaved text', async ({ asMaste
   await editLocation(page)
   await page.getByTestId('materials-description-input').fill('Недописанное')
   await listItem(page, 1).getByTestId('materials-list-access').click()
+  await chooseEveryone(page)
   await expect(listItem(page, 1)).toHaveAttribute('data-open', 'true')
   await expect(page.getByTestId('materials-description-input')).toHaveValue('Недописанное')
 })
 
-test('Quick presses on the eyes of different locations are all saved', async ({ asMaster: page }) => {
+test('Quick changes of access of different locations are all saved', async ({ asMaster: page }) => {
   const { state } = await mockMaterials(page)
   state.locations = [1, 2, 3].map((number) => ({
     ...structuredClone(state.locations[0]),
@@ -403,11 +418,13 @@ test('Quick presses on the eyes of different locations are all saved', async ({ 
   await card(page, 0).click()
   const gate = createGate()
   state.gates.open = gate.opened
-  // The mouse does not wait for a button to be enabled, unlike click()
-  for (const index of [0, 1, 2, 1]) {
-    const box = (await listItem(page, index).getByTestId('materials-list-access').boundingBox())!
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  for (const index of [0, 1, 2]) {
+    await listItem(page, index).getByTestId('materials-list-access').click()
+    await chooseEveryone(page)
   }
+  // Its access is still on the way: the choice does not open again
+  await listItem(page, 1).getByTestId('materials-list-access').click({ force: true })
+  await expect(page.getByTestId('materials-recipients')).toHaveCount(0)
   expect(state.calls).toEqual(['open'])
   gate.open()
   for (const index of [0, 1, 2]) await expect(listItem(page, index)).toHaveAttribute('data-open', 'true')

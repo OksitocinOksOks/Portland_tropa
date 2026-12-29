@@ -394,7 +394,6 @@ src/
         TableScreen.svelte        игровой стол: три колонки, карта или фото, бросок
         TableCharacterPane.svelte карточка персонажа, показатели и заметки
         TableWaitingView.svelte   экран ожидания и запуск сцены
-        TableOpenLocation.svelte  вопрос после сцены: открыть ли её локацию в «Материалах»
         TablePhotoStrip.svelte    лента фото сцены и её локации
         TablePhotoTarget.svelte   вопрос, куда добавить фото: в сцену или в локацию
         TableNpcStrip.svelte      портреты NPC сцены

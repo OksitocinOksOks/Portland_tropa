@@ -560,6 +560,7 @@ export type Database = {
           created_at: string
           id: string
           label: string | null
+          player_ids: string[] | null
           value: number
         }
         ComputedFields: never
@@ -567,12 +568,14 @@ export type Database = {
           created_at?: string
           id?: string
           label?: string | null
+          player_ids?: string[] | null
           value: number
         }
         Update: {
           created_at?: string
           id?: string
           label?: string | null
+          player_ids?: string[] | null
           value?: number
         }
         Relationships: []
@@ -642,6 +645,37 @@ export type Database = {
             columns: ["location_id"]
             isOneToOne: false
             referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      location_players: {
+        Row: {
+          location_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          location_id: string
+          profile_id: string
+        }
+        Update: {
+          location_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "location_players_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "location_players_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -1057,6 +1091,7 @@ export type Database = {
           created_at: string
           id: string
           label: string | null
+          player_ids: string[] | null
           profile_id: string
           stat_value: number | null
           value: number
@@ -1066,6 +1101,7 @@ export type Database = {
           created_at?: string
           id?: string
           label?: string | null
+          player_ids?: string[] | null
           profile_id: string
           stat_value?: number | null
           value: number
@@ -1074,6 +1110,7 @@ export type Database = {
           created_at?: string
           id?: string
           label?: string | null
+          player_ids?: string[] | null
           profile_id?: string
           stat_value?: number | null
           value?: number
@@ -1249,6 +1286,7 @@ export type Database = {
           created_at: string
           id: string
           location_id: string | null
+          player_ids: string[] | null
           scene_line_text: string
           selected_map_id: string | null
           shown_handout_at: string | null
@@ -1266,6 +1304,7 @@ export type Database = {
           created_at?: string
           id?: string
           location_id: string | null
+          player_ids?: string[] | null
           scene_line_text?: string
           selected_map_id?: string | null
           shown_handout_at?: string | null
@@ -1282,6 +1321,7 @@ export type Database = {
           created_at?: string
           id?: string
           location_id?: string | null
+          player_ids?: string[] | null
           scene_line_text?: string
           selected_map_id?: string | null
           shown_handout_at?: string | null
@@ -1465,6 +1505,9 @@ export type Database = {
       }
       set_handout_access: { Args: { p_handout_id: string; p_profile_ids: string[] }; Returns: undefined }
       set_handout_owner: { Args: { p_handout_id: string; p_profile_id: string | null }; Returns: undefined }
+      can_see_table_state: { Args: never; Returns: boolean }
+      plays_in: { Args: { p_player_ids: string[] }; Returns: boolean }
+      set_location_access: { Args: { p_location_id: string; p_profile_ids: string[] | null }; Returns: undefined }
       set_location_map_access: {
         Args: { p_is_open: boolean; p_map_id: string }
         Returns: undefined
@@ -1598,11 +1641,12 @@ export type Database = {
         Returns: undefined
       }
       record_roll: {
-        Args: { p_id?: string; p_label?: string; p_request_id?: string; p_stat?: string; p_value: number }
+        Args: { p_id?: string; p_label?: string; p_request_id?: string; p_scene_id?: string; p_stat?: string; p_value: number }
         Returns: {
           created_at: string
           id: string
           label: string | null
+          player_ids: string[] | null
           profile_id: string
           stat_value: number | null
           value: number
@@ -1619,6 +1663,7 @@ export type Database = {
           created_at: string
           id: string
           label: string | null
+          player_ids: string[] | null
           profile_id: string
           stat_value: number | null
           value: number

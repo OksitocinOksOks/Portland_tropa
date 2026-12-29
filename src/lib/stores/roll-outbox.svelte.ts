@@ -12,6 +12,8 @@ export interface OutboxRoll {
   value: number
   label: RollLabel | null
   requestId: string | null
+  // The scene on the table at that moment: it decides who sees the roll, however late it is sent
+  sceneId?: string | null
 }
 
 // waiting: not sent because of the connection, it will be sent later
@@ -40,14 +42,15 @@ const storageKey = (id: string) => `${STORAGE_PREFIX}${owner}.${id}`
 
 function isOutboxRoll(value: unknown): value is OutboxRoll {
   if (typeof value !== 'object' || value === null) return false
-  const { id, createdAt, value: number, label, requestId } = value as Record<string, unknown>
+  const { id, createdAt, value: number, label, requestId, sceneId } = value as Record<string, unknown>
   return (
     typeof id === 'string' &&
     typeof createdAt === 'string' &&
     !Number.isNaN(Date.parse(createdAt)) &&
     typeof number === 'number' &&
     (label === null || (typeof label === 'object' && typeof (label as RollLabel).text === 'string')) &&
-    (requestId === null || typeof requestId === 'string')
+    (requestId === null || typeof requestId === 'string') &&
+    (sceneId === undefined || sceneId === null || typeof sceneId === 'string')
   )
 }
 
@@ -96,7 +99,7 @@ async function sendAll() {
       if (auth.connectionError) return holdAll()
       const roll = rolls[0]
       try {
-        const saved = await recordRoll(supabase, roll.id, roll.value, roll.label, roll.requestId)
+        const saved = await recordRoll(supabase, roll)
         if (sender !== owner) return
         remove(roll.id, 'sent')
         handlers.onSent(saved, roll)

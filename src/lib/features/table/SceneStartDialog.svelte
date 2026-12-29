@@ -1,18 +1,33 @@
 <script lang="ts" module>
-  import { getHiddenSceneParts, type HiddenSceneParts } from '../../repositories/locations.ts'
+  import { getSceneAccess, type SceneAccess } from '../../repositories/locations.ts'
+  import type { ProfileId } from '../../repositories/profiles.ts'
   import { supabase } from '../../supabase/client.ts'
+  import { activeIn, namesIn, outsidersOf, outsidersWarning } from './scene-players.ts'
 
   export interface SceneStartQuestion {
     sceneId: string
-    parts: HiddenSceneParts
+    parts: SceneAccess & {
+      isOpening: boolean
+      // Players of the scene who do not know the location yet: the start opens it to them
+      newReaders: ProfileId[]
+      // Those who know it and do not play
+      outsiders: ProfileId[]
+    }
   }
 
   export const MAP_LEFT_HIDDEN = 'Сцена идёт, но карту открыть не получилось. Открой её глазом в панели мастера.'
 
-  // null: players already see the location and the map, start at once
+  // null: the players of the scene already see the location and the map, start at once
   export async function askBeforeSceneStart(sceneId: string): Promise<SceneStartQuestion | null> {
-    const parts = await getHiddenSceneParts(supabase, sceneId)
-    return parts && { sceneId, parts }
+    const access = await getSceneAccess(supabase, sceneId)
+    if (!access) return null
+    const { playerIds, location, closedMap } = access
+    const { readers } = location
+    // A game without players yet: the location still opens
+    const isOpening = readers !== null && (!playerIds || playerIds.some((id) => !readers.includes(id)))
+    if (!isOpening && !closedMap) return null
+    const newReaders = readers ? activeIn(playerIds).filter((id) => !readers.includes(id)) : []
+    return { sceneId, parts: { ...access, newReaders, isOpening, outsiders: outsidersOf(playerIds, readers) } }
   }
 </script>
 
@@ -26,7 +41,7 @@
   import StatusMessage from '../../ui/StatusMessage.svelte'
 
   interface Props {
-    parts: HiddenSceneParts
+    parts: SceneStartQuestion['parts']
     // Resolves to false when the scene has not started: the section shows why
     onstart: () => Promise<boolean>
     // The section shows the access of the map as well: it opens the map itself
@@ -57,15 +72,20 @@
 </script>
 
 <OverlayDialog
-  title={parts.location.isOpen ? 'Карта скрыта от игроков' : 'Локация откроется игрокам'}
+  title={parts.isOpening ? 'Локация откроется игрокам' : 'Карта скрыта от игроков'}
   width={480}
   testId="scene-start"
   onclose={() => !busy && onclose()}
 >
-  {#if !parts.location.isOpen}
+  {#if parts.isOpening}
     <p class="scene-start-text" data-testid="scene-start-location">
-      Локация «{parts.location.title}» сейчас скрыта. После запуска игроки увидят её в «Материалах»: название, описание,
-      открытые карты и фото.
+      {#if parts.playerIds}
+        Локацию «{parts.location.title}» пока не знают: {namesIn(parts.newReaders)}. После запуска они увидят её в
+        «Материалах»: название, описание, открытые карты и фото. Остальным она не откроется.
+      {:else}
+        Локация «{parts.location.title}» сейчас открыта не всем. После запуска все игроки увидят её в «Материалах»:
+        название, описание, открытые карты и фото.
+      {/if}
     </p>
   {/if}
   {#if parts.closedMap}
@@ -76,6 +96,11 @@
       <StatusMessage>
         {withMap ? 'Карта откроется на столе и в «Материалах».' : 'Сейчас она скрыта: на столе её увидишь только ты.'}
       </StatusMessage>
+      {#if withMap && parts.outsiders.length}
+        <StatusMessage tone="info" icon="info" data-testid="scene-start-outsiders">
+          {outsidersWarning(parts.outsiders)}
+        </StatusMessage>
+      {/if}
     </div>
   {/if}
   <div class="scene-start-actions">

@@ -444,7 +444,8 @@ test('находка в невидимой вкладке остаётся но�
   const master = await clientFor(asMaster)
   const note = await addHandout(master, 'letter')
   await startScene(master)
-  await expect(asPlayer.getByTestId('map-view')).toBeVisible()
+  // The scene has no map: its photo opens by itself
+  await expect(asPlayer.getByTestId('photo-viewer')).toBeVisible()
   await setVisibility(asPlayer, 'hidden')
   await run(master.rpc('show_handout_on_table', { p_handout_id: note }))
   await expect(viewerOf(asPlayer, note)).toBeVisible()

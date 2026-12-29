@@ -17,6 +17,7 @@
     type SceneStartQuestion,
   } from './SceneStartDialog.svelte'
   import { formatSceneDate, formatSceneMeta } from './format.ts'
+  import { describeScenePlayers } from './scene-players.ts'
 
   interface Props {
     isMaster: boolean
@@ -67,7 +68,7 @@
     <h3 class="waiting-title">{isMaster ? 'Выбери сцену' : 'Сцена скоро начнётся'}</h3>
     <p class="waiting-text">
       {isMaster
-        ? 'Запусти сохранённую сцену: карта, фото и текст появятся у всех.'
+        ? 'Запусти сохранённую сцену: карта, фото и текст появятся у тех, кто в ней играет.'
         : 'Мастер готовит сцену. Карта, фотографии и текст сцены появятся здесь.'}
     </p>
 
@@ -101,6 +102,9 @@
                 <span class="waiting-scene-text">
                   <b>{item.scene.title}</b>
                   <span>{formatSceneMeta(item.locationTitle, item.mapCount, item.photoCount, item.npcCount)}</span>
+                  {#if item.scene.player_ids}
+                    <span data-testid="ready-scene-players">{describeScenePlayers(item.scene.player_ids)}</span>
+                  {/if}
                 </span>
                 <span class="waiting-scene-date">{formatSceneDate(item.scene.created_at)}</span>
               </button>

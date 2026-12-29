@@ -71,6 +71,9 @@
     void changes.apply(id, () => setHandoutOwner(supabase, id, profileId))
   }
 
+  // In a scene for chosen players only they see it on the table
+  const isLimited = $derived(!!gameTable.activeScene?.scene.player_ids)
+
   function toggleShowing(id: string, isShown: boolean) {
     // The showing opens the handout to everyone: the marks made before would close it again
     picker = null
@@ -125,7 +128,7 @@
           <span class="table-handouts-name">
             <b>{handout.title}</b>
             <span class:is-shown={isShown} data-testid="table-handouts-note">
-              {isShown ? 'На столе у всех' : describe(handout)}
+              {isShown ? (isLimited ? 'На столе у участников' : 'На столе у всех') : describe(handout)}
             </span>
           </span>
           <span class="table-handouts-chevron"><Icon name="chevron" /></span>
@@ -146,7 +149,7 @@
               data-testid="table-handouts-show"
               onclick={() => toggleShowing(id, isShown)}
             >
-              {isShown ? 'Убрать у всех' : 'Показать на столе'}
+              {isShown ? (isLimited ? 'Убрать со стола' : 'Убрать у всех') : 'Показать на столе'}
             </SecondaryButton>
             <SecondaryButton
               disabled={busy}

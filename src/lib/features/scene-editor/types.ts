@@ -12,6 +12,8 @@ export interface FormSnapshot {
   masterNotes: string
   locationId: string
   selectedMapId: string
+  // Who plays, null for everyone
+  playerIds: string[] | null
   stats: NpcStats
 }
 
@@ -29,6 +31,8 @@ export interface NavigatorEntry {
   when: string
   live: boolean
   status?: string
+  // Whom the scene is for, when it is not for everyone
+  players?: string
   imageUrl?: string | null
   showImage: boolean
   // For the filter by location: its id, or the title of a deleted one

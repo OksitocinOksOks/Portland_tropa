@@ -11,6 +11,8 @@
   interface Props {
     title: string
     completedAt: string
+    // Whom the scene was for
+    players: string
     locationTitle: string
     // The map as the snapshot saved it; null when the centre of the table was empty
     finalMap: { label: string; previewUrl: string | null } | null
@@ -19,7 +21,8 @@
     sceneLineText: string
     masterNotes: string
   }
-  let { title, completedAt, locationTitle, finalMap, npcs, photos, sceneLineText, masterNotes }: Props = $props()
+  let { title, completedAt, players, locationTitle, finalMap, npcs, photos, sceneLineText, masterNotes }: Props =
+    $props()
 
   const hiddenPhotos = $derived(photos.filter((photo) => photo.hidden).length)
 </script>
@@ -30,6 +33,9 @@
       <span>Завершённая сцена · <b>{completedAt || '—'}</b></span><span>только чтение</span>
     </FieldLabel>
     <h2 class="scene-editor-entity-name" data-testid="scene-editor-history-title">{title}</h2>
+    <FieldLabel as="p">
+      <span data-testid="scene-editor-history-players">Кто играл · <b>{players}</b></span>
+    </FieldLabel>
   </div>
 </div>
 

@@ -19,6 +19,7 @@
   import PillList from '../../ui/PillList.svelte'
   import PlayerPicker from '../../ui/PlayerPicker.svelte'
   import SavedMark from '../../ui/SavedMark.svelte'
+  import StatusMessage from '../../ui/StatusMessage.svelte'
   import TabButton from '../../ui/TabButton.svelte'
   import TextArea from '../../ui/TextArea.svelte'
   import TextInput from '../../ui/TextInput.svelte'
@@ -26,6 +27,7 @@
   import type { MasterPanelState, MasterPanelTab } from './master-panel-state.svelte.ts'
   import { characterDisplayName } from '../characters/display-name.ts'
   import TableHandouts from './TableHandouts.svelte'
+  import { activeIn, outsidersOf, outsidersWarning, toPlayerList } from './scene-players.ts'
   import type { TableAssetUrls } from './table-assets.svelte.ts'
 
   interface Props {
@@ -50,6 +52,16 @@
   ]
 
   // Scene tab
+  const isLimited = $derived(data.scene.player_ids !== null)
+  const outsiders = $derived(outsidersOf(data.scene.player_ids, data.locationReaders))
+  const seenBy = $derived(isLimited ? 'видят участники' : 'видят все')
+  // Nobody is marked: a scene without players does not exist, so the last choice stays on the table until the next one
+  let nobodyChosen = $state(false)
+
+  function choosePlayers(ids: string[]) {
+    nobodyChosen = !ids.length
+    if (ids.length) void gameTable.setPlayers(toPlayerList(ids, data.scene.player_ids))
+  }
   const npcsOnTable = $derived(gameTable.npcs.filter((npc) => data.npcIdsOnTable.includes(npc.id)))
   const selectedMap = $derived(data.maps.find((map) => map.id === data.scene.selected_map_id))
   const visiblePhotoCount = $derived(data.photos.filter((photo) => !photo.hidden).length)
@@ -61,13 +73,14 @@
   }
 
   // Stats tab
-  const recipients = $derived(profiles.playerIds.filter((id) => !panel.excluded.includes(id)))
+  const playerIds = $derived(gameTable.players.map((player) => player.id))
+  const recipients = $derived(playerIds.filter((id) => !panel.excluded.includes(id)))
   let lastChange = $state('')
 
   async function adjustSelected(stat: StatKey, label: string, delta: 1 | -1) {
     const ids = [...recipients]
     if (!ids.length) return
-    const who = ids.length === profiles.playerIds.length ? 'всем' : ids.map((id) => profiles.nameOf(id)).join(', ')
+    const who = !isLimited && ids.length === playerIds.length ? 'всем' : ids.map((id) => profiles.nameOf(id)).join(', ')
     if (await gameTable.adjustPlayers(ids, stat, delta, reason.use())) {
       lastChange = `✓ ${label} ${delta > 0 ? '+1' : '−1'} · ${who} · ${formatClock(new Date())}`
     }
@@ -112,6 +125,28 @@
     data-testid="master-panel-body"
   >
     {#if tab === 'scene'}
+      <section class="master-panel-section" data-testid="master-panel-players">
+        <PlayerPicker
+          players={profiles.players}
+          title="Кто играет"
+          chosen={nobodyChosen ? [] : activeIn(data.scene.player_ids)}
+          onchange={choosePlayers}
+          itemTestId="master-panel-player"
+        />
+        {#if nobodyChosen}
+          <StatusMessage tone="error" icon="alert" data-testid="master-panel-players-empty">
+            Выбери хотя бы одного игрока. Пока сцену видят те же, кто и раньше.
+          </StatusMessage>
+        {:else if isLimited}
+          <StatusMessage>Остальные видят экран ожидания.</StatusMessage>
+        {/if}
+        {#if outsiders.length}
+          <StatusMessage tone="info" icon="info" data-testid="master-panel-outsiders">
+            {outsidersWarning(outsiders)}
+          </StatusMessage>
+        {/if}
+      </section>
+
       <section class="master-panel-section">
         <FieldLabel as="p">
           <span>
@@ -147,7 +182,7 @@
             <div class="master-panel-row" class:is-hidden={hidden}>
               {#if url}<img src={url} alt="" />{:else}<span class="master-panel-avatar is-square"></span>{/if}
               <span class="master-panel-name">
-                <b>{label}</b><i>На столе · {hidden ? 'скрыта от игроков' : 'видят все'}</i>
+                <b>{label}</b><i>На столе · {hidden ? 'скрыта от игроков' : seenBy}</i>
               </span>
               <button
                 type="button"
@@ -254,7 +289,7 @@
               {#if url}<img src={url} alt="" />{:else}<span class="master-panel-avatar is-square"></span>{/if}
               <span class="master-panel-name">
                 <b>{caption}</b><i>
-                  {photo.source === 'location' ? 'Локация · ' : ''}{photo.hidden ? 'скрыто от игроков' : 'видят все'}
+                  {photo.source === 'location' ? 'Локация · ' : ''}{photo.hidden ? 'скрыто от игроков' : seenBy}
                 </i>
               </span>
               <button
@@ -278,10 +313,10 @@
     {:else if tab === 'stats'}
       <section class="master-panel-section">
         <PlayerPicker
-          players={profiles.players}
+          players={gameTable.players}
           title="Кому"
           chosen={recipients}
-          onchange={(ids) => (panel.excluded = profiles.playerIds.filter((id) => !ids.includes(id)))}
+          onchange={(ids) => (panel.excluded = playerIds.filter((id) => !ids.includes(id)))}
           itemTestId="master-panel-recipient"
         />
       </section>

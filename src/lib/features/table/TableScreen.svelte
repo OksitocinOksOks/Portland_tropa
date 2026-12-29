@@ -24,8 +24,6 @@
   import Icon from '../../ui/Icon.svelte'
   import IconButton from '../../ui/IconButton.svelte'
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
-  import { isLocationHiddenInMaterials } from '../../repositories/locations.ts'
-  import { supabase } from '../../supabase/client.ts'
   import { isWindowTooSmall } from '../../viewport/viewport.svelte.ts'
   import RulesDialog from '../materials/RulesDialog.svelte'
   import { ImageProcessingError, prepareImage } from '../scene-editor/image-processing.ts'
@@ -34,7 +32,6 @@
   import TableMap from './TableMap.svelte'
   import TableMasterPanel from './TableMasterPanel.svelte'
   import TableNpcStrip from './TableNpcStrip.svelte'
-  import TableOpenLocation, { type PlayedLocation } from './TableOpenLocation.svelte'
   import TablePhotoStrip from './TablePhotoStrip.svelte'
   import TablePhotoTarget from './TablePhotoTarget.svelte'
   import TableRollRequest from './TableRollRequest.svelte'
@@ -48,6 +45,7 @@
   import { MasterPanelState } from './master-panel-state.svelte.ts'
   import { flushAllDrafts } from './note-draft.svelte.ts'
   import { ownRoll } from './own-roll.svelte.ts'
+  import { describeScenePlayers, outsidersOf } from './scene-players.ts'
   import { TableAssetUrls } from './table-assets.svelte.ts'
 
   // Same limits as in the scene editor (docs/decisions.md, 2026-12-15)
@@ -71,8 +69,6 @@
   let endConfirm = $state(false)
   let ending = $state(false)
   let rulesOpen = $state(false)
-  // The location of the scene that has just ended, while the master is asked about it
-  let playedLocation = $state<PlayedLocation | null>(null)
   let uploading = $state(false)
   // Chosen files that wait for the answer: this scene or its location
   let chosenPhotos = $state.raw<{ files: File[]; target: Omit<PhotoTarget, 'source'>; locationTitle: string } | null>(
@@ -155,8 +151,6 @@
       endConfirm = false
       return
     }
-    // The scene that has just ended may stay here a little longer than its question comes
-    if (data && data.scene.id !== playedLocation?.sceneId) playedLocation = null
     if (photoView && data && (!openPhoto || (photoView.automatic && selectedMap))) photoView = null
   })
 
@@ -175,10 +169,12 @@
     openHandoutId = null
   }
 
+  // Derived: a new map or scene line is the same scene, and the panel stays as it is
+  const panelSceneId = $derived(tableState.loaded ? tableState.activeSceneId : undefined)
   $effect(() => {
     // Not known yet: a note left from the last visit may belong to this scene
-    if (!tableState.loaded) return
-    const sceneId = tableState.activeSceneId
+    if (panelSceneId === undefined) return
+    const sceneId = panelSceneId
     untrack(() => masterPanel.startScene(sceneId))
   })
 
@@ -278,27 +274,10 @@
     try {
       // A completed scene no longer accepts the scene line and notes: save what is still being typed first
       if (!(await flushAllDrafts())) return
-      const played = data
-      playedLocation = null
-      if (await gameTable.completeScene()) await askToOpenLocation(played)
+      await gameTable.completeScene()
     } finally {
       ending = false
     }
-  }
-
-  async function askToOpenLocation(played: typeof data) {
-    const location = played?.location
-    if (!played || !location) return
-    try {
-      if (!(await isLocationHiddenInMaterials(supabase, location.id))) return
-    } catch (error) {
-      // Only a reminder: without it the location is opened in «Материалы»
-      console.error(error)
-      return
-    }
-    // The next scene is already on the table
-    if (sceneActive && data && data.scene.id !== played.scene.id) return
-    playedLocation = { sceneId: played.scene.id, id: location.id, title: location.title }
   }
 
   // A player has one open request at most
@@ -369,7 +348,13 @@
           <FieldLabel as="p"><span>Сцена</span></FieldLabel>
           <BlockTitle data-testid="scene-title">Не загружена</BlockTitle>
         {:else if sceneActive}
-          <FieldLabel as="p"><span>Активная сцена</span></FieldLabel>
+          <FieldLabel as="p">
+            <span class="table-scene-players" data-testid="scene-players">
+              Активная сцена{#if isMaster && data?.scene.player_ids}{' · '}<b>
+                  {describeScenePlayers(data.scene.player_ids)}
+                </b>{/if}
+            </span>
+          </FieldLabel>
           <BlockTitle data-testid="scene-title">{data?.scene.title ?? 'Загружаем сцену…'}</BlockTitle>
         {:else}
           <FieldLabel as="p"><span>Сцена · <b>не начата</b></span></FieldLabel>
@@ -414,9 +399,6 @@
         </div>
       {:else if !sceneActive}
         {#if profileId}<TableWaitingView {isMaster} {profileId} />{/if}
-        {#if isMaster && playedLocation}
-          <TableOpenLocation location={playedLocation} onclose={() => (playedLocation = null)} />
-        {/if}
       {:else if openPhoto}
         <div
           class="table-view is-photo"
@@ -460,7 +442,7 @@
                 onclick={() => void showPhotoToEveryone(shown ? null : openPhoto.id)}
               >
                 <Icon name="screen" />
-                {shown ? 'Убрать у всех' : 'Показать всем'}
+                {shown ? 'Убрать у всех' : data?.scene.player_ids ? 'Показать участникам' : 'Показать всем'}
               </SecondaryButton>
             {/if}
             <IconButton icon="close" label="Закрыть фото" onclick={closeView} />
@@ -549,6 +531,7 @@
             {isMaster}
             {offline}
             {assets}
+            isLimited={data.scene.player_ids !== null}
             onleaveambush={(npcId) => void gameTable.setNpcOnTable(npcId, true, false)}
             onreveal={(npcId, revealed) => void gameTable.setNpcRevealed(npcId, revealed)}
           />
@@ -581,6 +564,7 @@
   <TablePhotoTarget
     count={chosenPhotos.files.length}
     locationTitle={chosenPhotos.locationTitle}
+    outsiders={data ? outsidersOf(data.scene.player_ids, data.locationReaders) : []}
     onchoose={addPhotos}
     onclose={() => (chosenPhotos = null)}
   />
@@ -621,6 +605,13 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  /* many names in a narrow window: the buttons stay in sight */
+  .table-scene-players {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .table-scene-actions {

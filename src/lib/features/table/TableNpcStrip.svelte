@@ -12,12 +12,14 @@
     npcs: SceneNpc[]
     isMaster: boolean
     offline?: boolean
+    // The scene is not for everyone, but the eye opens the NPC to everyone
+    isLimited?: boolean
     assets: Pick<TableAssetUrls, 'url'>
     onleaveambush: (npcId: string) => void
     onreveal: (npcId: string, revealed: boolean) => void
   }
 
-  let { npcs, isMaster, offline = false, assets, onleaveambush, onreveal }: Props = $props()
+  let { npcs, isMaster, offline = false, isLimited = false, assets, onleaveambush, onreveal }: Props = $props()
 </script>
 
 <div class="npc-strip" data-testid="npc-strip">
@@ -60,7 +62,7 @@
               aria-label="Игроки знают: {name}"
               title={npc.revealed
                 ? 'Игроки видят имя и досье. Скрыть'
-                : 'Этот NPC ещё не появлялся в игре, поэтому игроки видят «Неизвестный». Открыть имя и досье'}
+                : `Этот NPC ещё не появлялся в игре, поэтому игроки видят «Неизвестный». Открыть имя и досье${isLimited ? ' всем игрокам, и тем, кто не играет в этой сцене' : ''}`}
               data-testid="npc-strip-reveal"
               onclick={() => onreveal(npc.id, !npc.revealed)}
             >

@@ -5,6 +5,7 @@
   import NoticeBox from '../../ui/NoticeBox.svelte'
   import Pill from '../../ui/Pill.svelte'
   import PillList from '../../ui/PillList.svelte'
+  import PlayerPicker from '../../ui/PlayerPicker.svelte'
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
   import SelectField from '../../ui/SelectField.svelte'
   import SavedMark from '../../ui/SavedMark.svelte'
@@ -13,6 +14,8 @@
   import StatusMessage from '../../ui/StatusMessage.svelte'
   import ImageDropTile from '../../ui/ImageDropTile.svelte'
   import Icon from '../../ui/Icon.svelte'
+  import { profiles } from '../../stores/profiles.svelte.ts'
+  import { activeIn, hasPlayers, outsidersWarning, type PlayerList } from '../table/scene-players.ts'
   import { CaptionDrafts } from './caption-drafts.svelte.ts'
   import type { LocationOption, MapItem, NpcOption, PhotoItem } from './types.ts'
 
@@ -20,6 +23,10 @@
     title: string
     locationId: string
     selectedMapId: string
+    playerIds: PlayerList
+    // Those who know the location but do not play
+    outsiders: string[]
+    onChoosePlayers: (chosen: string[]) => void
     sceneLineText: string
     masterNotes: string
     notesSaved: boolean
@@ -58,6 +65,9 @@
     title = $bindable(''),
     locationId = $bindable(''),
     selectedMapId,
+    playerIds,
+    outsiders,
+    onChoosePlayers,
     sceneLineText = $bindable(''),
     masterNotes = $bindable(''),
     notesSaved,
@@ -153,10 +163,32 @@
   </div>
 </div>
 
+<section class="scene-editor-block" data-testid="scene-editor-players">
+  <PlayerPicker
+    players={profiles.players}
+    title="Кто играет"
+    chosen={activeIn(playerIds)}
+    onchange={onChoosePlayers}
+    itemTestId="scene-editor-player"
+  />
+  {#if !hasPlayers(playerIds)}
+    <StatusMessage tone="error" icon="alert" data-testid="scene-editor-players-empty">
+      Выбери хотя бы одного игрока, иначе сцена не сохранится.
+    </StatusMessage>
+  {:else if playerIds}
+    <StatusMessage>Остальные не узнают, что сцена идёт: у них будет экран ожидания.</StatusMessage>
+  {/if}
+  {#if outsiders.length}
+    <StatusMessage tone="info" icon="info" data-testid="scene-editor-outsiders">
+      {outsidersWarning(outsiders)}
+    </StatusMessage>
+  {/if}
+</section>
+
 {#if isActive}
   <NoticeBox tone="info" icon="sync" data-testid="scene-editor-live-notice">
-    Сцена идёт на столе. Карта, фото, NPC, строка сцены и заметки сразу меняются у всех. Удалить сцену и её фото нельзя,
-    пока она не завершена.
+    Сцена идёт на столе. Карта, фото, NPC, строка сцены и заметки сразу меняются у всех, кто играет. Удалить сцену и её
+    фото нельзя, пока она не завершена.
   </NoticeBox>
 {/if}
 
