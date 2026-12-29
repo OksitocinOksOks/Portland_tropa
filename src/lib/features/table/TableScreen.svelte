@@ -60,7 +60,8 @@
   const assets = new TableAssetUrls()
 
   // What stands in the place of the map here: one of the two at most
-  let openPhotoId = $state<string | null>(null)
+  let photoView = $state.raw<{ id: string; automatic: boolean } | null>(null)
+  const openPhotoId = $derived(photoView?.id ?? null)
   let openHandoutId = $state<string | null>(null)
   let panelOpen = $state(false)
   const masterPanel = new MasterPanelState()
@@ -152,7 +153,7 @@
     }
     // The scene that has just ended may stay here a little longer than its question comes
     if (data && data.scene.id !== playedLocation?.sceneId) playedLocation = null
-    if (openPhotoId && data && !openPhoto) openPhotoId = null
+    if (photoView && data && (!openPhoto || (photoView.automatic && selectedMap))) photoView = null
   })
 
   $effect(() => {
@@ -161,12 +162,12 @@
   })
 
   function closeView() {
-    openPhotoId = null
+    photoView = null
     openHandoutId = null
   }
 
-  function openPhotoView(photoId: string) {
-    openPhotoId = photoId
+  function openPhotoView(photoId: string, automatic = false) {
+    photoView = { id: photoId, automatic }
     openHandoutId = null
   }
 
@@ -195,13 +196,13 @@
         ? { kind: 'handout', id: scene.shown_handout_id, at: scene.shown_handout_at }
         : null
     if (!selectedMap && gameTable.checkFirstPhoto(scene.id) && !shown && photos[0]) {
-      openPhotoView(photos[0].id)
+      openPhotoView(photos[0].id, true)
     }
     const change = gameTable.noteShowing(shown)
     if (!change) return
     if (shown?.kind === 'photo') openPhotoView(shown.id)
     else if (shown) {
-      openPhotoId = null
+      photoView = null
       openHandoutId = shown.id
     } else if (change.previous?.id === untrack(() => openPhotoId ?? openHandoutId)) closeView()
   })
