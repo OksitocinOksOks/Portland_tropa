@@ -123,7 +123,76 @@ test('сервер закрыл каналы стола: они открываю
   await expect(readsAfterEvent).toPass({ timeout: 10_000 })
 })
 
+const SERVER_URL = /\/(auth|rest)\/v1\//
+// A request that is never answered, as on a connection that has died
+const hang = () => {}
+
+test('сервер замолчал: «Нет связи» не позже 5 с после первой ошибки', async ({ asPlayer: page }) => {
+  const realtime = await mockRealtime(page)
+  await page.goto('./#/table')
+  await expect(page.getByTestId('scene-line')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route(SERVER_URL, hang)
+  realtime.closeChannels()
+  const strip = page.getByTestId('connection-strip')
+  await expect(strip).toBeVisible({ timeout: 5000 })
+  await page.unroute(SERVER_URL)
+  await expect(strip).toHaveCount(0, RECOVERY)
+})
+
+test('связь пропала молча, а на странице ничего не делают: «Нет связи» появляется само', async ({ asPlayer: page }) => {
+  test.setTimeout(60_000)
+  const realtime = await mockRealtime(page)
+  await page.goto('./#/table')
+  await expect(page.getByTestId('scene-line')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route(SERVER_URL, hang)
+  realtime.silence()
+  // Two heartbeats of Realtime and one check of the server
+  await expect(page.getByTestId('connection-strip')).toBeVisible({ timeout: 26_000 })
+})
+
+test('один запрос не дошёл, а сервер отвечает: «Нет связи» не появляется', async ({ asPlayer: page }) => {
+  const realtime = await mockRealtime(page)
+  await page.goto('./#/table')
+  await expect(page.getByTestId('scene-line')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route('**/rest/v1/rolls*', (route) => route.abort(), { times: 1 })
+  // The check of the server, and then of the session
+  const checked = page.waitForResponse('**/auth/v1/user')
+  realtime.insert('rolls', { id: 'no-such-roll' })
+  await checked
+  await expect(page.getByTestId('connection-strip')).toHaveCount(0)
+})
+
 const USER_URL = '**/auth/v1/user'
+
+// The server answers the short check, but the check of the session does not get through
+test('проверка сессии не дошла до сервера: «Нет связи» появляется', async ({ asPlayer: page }) => {
+  const realtime = await mockRealtime(page)
+  await page.goto('./#/table')
+  await expect(page.getByTestId('scene-line')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route(USER_URL, (route) => route.abort())
+  await page.route('**/rest/v1/rolls*', (route) => route.abort(), { times: 1 })
+  realtime.insert('rolls', { id: 'no-such-roll' })
+  await expect(page.getByTestId('connection-strip')).toBeVisible({ timeout: 5000 })
+})
+
+test('сервер замолчал, пока идёт долгая проверка сессии: «Нет связи» не ждёт её', async ({ asPlayer: page }) => {
+  const realtime = await mockRealtime(page)
+  await page.goto('./#/table')
+  await expect(page.getByTestId('scene-line')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route(USER_URL, hang)
+  await page.route('**/rest/v1/rolls*', (route) => route.abort(), { times: 1 })
+  const asked = page.waitForRequest(USER_URL)
+  realtime.insert('rolls', { id: 'no-such-roll' })
+  await asked
+  await page.route(SERVER_URL, hang)
+  realtime.closeChannels()
+  await expect(page.getByTestId('connection-strip')).toBeVisible({ timeout: 5000 })
+})
 
 // The section is open and works, but the check of the session has no answer yet
 for (const { name, hash, add, field } of [
