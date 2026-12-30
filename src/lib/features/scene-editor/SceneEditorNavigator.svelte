@@ -169,6 +169,7 @@
         <span class="scene-editor-navigator-item-main">
           <b>{entry.title}</b>
           {#if entry.meta}<span>{entry.meta}</span>{/if}
+          {#if entry.players}<span data-testid="scene-editor-list-players">{entry.players}</span>{/if}
         </span>
         <span class="scene-editor-navigator-item-side">
           <span class="scene-editor-navigator-when">{entry.when}</span>

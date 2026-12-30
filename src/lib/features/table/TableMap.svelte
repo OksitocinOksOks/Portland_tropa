@@ -89,7 +89,7 @@
   $effect.pre(() => view.setBox(width, height))
 
   const people = $derived.by<Person[]>(() => {
-    const players = profiles.playerIds.flatMap<Person>((id) => {
+    const players = gameTable.players.flatMap<Person>(({ id }) => {
       const character = gameTable.characters.find((item) => item.profile_id === id)
       if (!character) return []
       const owner: TokenOwner = { kind: 'profile', id }

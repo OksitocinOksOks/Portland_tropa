@@ -106,7 +106,7 @@
             <b aria-hidden="true"></b>Карта · <span>{preview.mapLabel}</span>
           </span>
         {:else}
-          <span class="scene-editor-summary-preview-empty">Без карты · центр пуст</span>
+          <span class="scene-editor-summary-preview-empty">Карта не выбрана</span>
         {/if}
       </div>
       <p class="scene-editor-summary-line" class:is-muted={!preview.sceneLineText.trim()}>

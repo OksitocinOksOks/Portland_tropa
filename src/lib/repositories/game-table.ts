@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Tables } from '../supabase/database.types.ts'
 import type { LocationPhoto } from './location-photos.ts'
 import { AppError } from '../supabase/errors.ts'
-import { nextOrder } from './locations.ts'
+import { getLocationReaders, nextOrder } from './locations.ts'
 import { run, setNpcAmbush, toSceneEditorError, unwrap, type SceneEditorAssetBucket } from './scene-editor.ts'
 
 type Client = SupabaseClient<Database>
@@ -68,6 +68,8 @@ export interface ActiveSceneData {
   npcIdsOnTable: string[]
   // Master only: the ones among them that players do not see
   ambushNpcIds: string[]
+  // Master only: who knows the location in «Материалы», null for everyone
+  locationReaders: string[] | null
   // Player only: the master has the full rows of npcs
   playerNpcs: SceneNpc[]
 }
@@ -94,7 +96,7 @@ export async function loadActiveScene(
   if (error) throw toSceneEditorError(error, status)
   if (!scene) return null
 
-  const [locations, maps, photos, sceneNpcs, ambushes, playerNpcs] = await Promise.all([
+  const [locations, maps, photos, sceneNpcs, ambushes, locationReaders, playerNpcs] = await Promise.all([
     unwrap<TableLocation[]>(client.from('locations').select('*').eq('id', scene.location_id)),
     unwrap<TableMap[]>(
       client.from('location_maps').select('*').eq('location_id', scene.location_id).order('sort_order'),
@@ -104,6 +106,7 @@ export async function loadActiveScene(
     isMaster
       ? unwrap<{ npc_id: string }[]>(client.from('scene_npc_ambush').select('npc_id').eq('scene_id', scene.id))
       : [],
+    isMaster ? getLocationReaders(client, scene.location_id) : [],
     isMaster ? [] : unwrap<SceneNpc[]>(client.rpc('list_scene_npcs')),
   ])
 
@@ -114,6 +117,7 @@ export async function loadActiveScene(
     photos,
     npcIdsOnTable: sceneNpcs.map((row) => row.npc_id),
     ambushNpcIds: ambushes.map((row) => row.npc_id),
+    locationReaders,
     playerNpcs,
   }
 }
@@ -197,18 +201,16 @@ export async function listRecentRolls(client: Client): Promise<TableRoll[]> {
 // The id comes from the browser: the same roll sent again gives back the one already written
 export async function recordRoll(
   client: Client,
-  id: string,
-  value: number,
-  label: RollLabel | null,
-  requestId: string | null,
+  roll: { id: string; value: number; label: RollLabel | null; requestId: string | null; sceneId?: string | null },
 ): Promise<TableRoll> {
   return unwrap<TableRoll>(
     client.rpc('record_roll', {
-      p_id: id,
-      p_value: value,
-      p_label: label?.text,
-      p_stat: label?.stat ?? undefined,
-      p_request_id: requestId ?? undefined,
+      p_id: roll.id,
+      p_value: roll.value,
+      p_label: roll.label?.text,
+      p_stat: roll.label?.stat ?? undefined,
+      p_request_id: roll.requestId ?? undefined,
+      p_scene_id: roll.sceneId ?? undefined,
     }),
   )
 }
@@ -282,6 +284,10 @@ export async function completeTableScene(client: Client): Promise<void> {
 // The trigger on scenes copies the map and the scene line into table_state for everyone
 export async function selectSceneMap(client: Client, sceneId: string, mapId: string): Promise<void> {
   await run(client.from('scenes').update({ selected_map_id: mapId }).eq('id', sceneId))
+}
+
+export async function saveScenePlayers(client: Client, sceneId: string, playerIds: string[] | null): Promise<void> {
+  await run(client.from('scenes').update({ player_ids: playerIds }).eq('id', sceneId))
 }
 
 export async function saveSceneLine(client: Client, sceneId: string, text: string): Promise<void> {

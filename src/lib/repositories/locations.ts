@@ -19,7 +19,8 @@ export interface MaterialLocation {
   id: string
   title: string
   description: string
-  isOpen: boolean
+  // Who knows it, null for everyone. A player finds only themselves here.
+  readers: string[] | null
   // Only what the participant may see: a player gets no closed maps or photos
   maps: LocationMap[]
   photos: LocationPhoto[]
@@ -38,11 +39,22 @@ export interface LocationTexts {
   notes: string
 }
 
+// The access of a location as the queries read it along with something else
+export interface LocationAccessRow {
+  location_materials: { is_open_to_players: boolean } | null
+  location_players: { profile_id: string }[]
+}
+
+export function readersOf({ location_materials: material, location_players: players }: LocationAccessRow) {
+  return material?.is_open_to_players ? null : (players ?? []).map((row) => row.profile_id)
+}
+
 type MaterialRow = Tables<'location_materials'> & {
   locations: {
     title: string
     location_maps: LocationMap[]
     location_photos: LocationPhoto[]
+    location_players: { profile_id: string }[]
     location_master_notes: { content: string } | null
   }
 }
@@ -53,7 +65,9 @@ export async function listMaterialLocations(client: Client, isMaster: boolean): 
   const rows = await unwrap<MaterialRow[]>(
     client
       .from('location_materials')
-      .select('*, locations(title, location_maps(*), location_photos(*), location_master_notes(content))')
+      .select(
+        '*, locations(title, location_maps(*), location_photos(*), location_players(profile_id), location_master_notes(content))',
+      )
       .order('updated_at', { ascending: false })
       .order('location_id'),
   )
@@ -61,7 +75,7 @@ export async function listMaterialLocations(client: Client, isMaster: boolean): 
     id: row.location_id,
     title: row.locations.title,
     description: row.description,
-    isOpen: row.is_open_to_players,
+    readers: readersOf({ location_materials: row, location_players: row.locations.location_players }),
     maps: visibleInOrder(row.locations.location_maps, isMaster),
     photos: visibleInOrder(row.locations.location_photos, isMaster),
     notes: row.locations.location_master_notes?.content ?? '',
@@ -93,52 +107,55 @@ export async function saveLocation(client: Client, id: string | null, texts: Loc
   )
 }
 
-export async function setLocationOpen(client: Client, id: string, isOpen: boolean): Promise<void> {
-  await updateLocationMaterials(client, id, { is_open_to_players: isOpen })
+// null opens it to everyone, an empty list to nobody
+export async function setLocationReaders(client: Client, id: string, playerIds: string[] | null): Promise<void> {
+  await run(client.rpc('set_location_access', { p_location_id: id, p_profile_ids: playerIds }))
 }
 
-export async function isLocationHiddenInMaterials(client: Client, id: string): Promise<boolean> {
-  const row = await unwrap<Pick<Tables<'location_materials'>, 'is_open_to_players'>>(
-    client.from('location_materials').select('is_open_to_players').eq('location_id', id).single(),
+export async function getLocationReaders(client: Client, id: string): Promise<string[] | null> {
+  return readersOf(
+    await unwrap<LocationAccessRow>(
+      client
+        .from('locations')
+        .select('location_materials(is_open_to_players), location_players(profile_id)')
+        .eq('id', id)
+        .single(),
+    ),
   )
-  return !row.is_open_to_players
 }
 
 export async function setLocationMapOpen(client: Client, mapId: string, isOpen: boolean): Promise<void> {
   await run(client.rpc('set_location_map_access', { p_map_id: mapId, p_is_open: isOpen }))
 }
 
-// What players do not see yet in the scene that is about to start
-export interface HiddenSceneParts {
-  // The start opens it
-  location: { id: string; title: string; isOpen: boolean }
+// What the start of a scene changes for players
+export interface SceneAccess {
+  // null for everyone, in both lists
+  playerIds: string[] | null
+  location: { id: string; title: string; readers: string[] | null }
   // The closed map of the scene: without the master it stays closed
   closedMap: { id: string; label: string } | null
 }
 
-// null when there is nothing to tell, or the scene has lost its location: the start itself explains that
-export async function getHiddenSceneParts(client: Client, sceneId: string): Promise<HiddenSceneParts | null> {
-  const scene = await unwrap<Pick<Tables<'scenes'>, 'location_id' | 'selected_map_id'>>(
-    client.from('scenes').select('location_id, selected_map_id').eq('id', sceneId).single(),
+// null when the scene has lost its location: the start itself explains that
+export async function getSceneAccess(client: Client, sceneId: string): Promise<SceneAccess | null> {
+  const scene = await unwrap<Pick<Tables<'scenes'>, 'location_id' | 'selected_map_id' | 'player_ids'>>(
+    client.from('scenes').select('location_id, selected_map_id, player_ids').eq('id', sceneId).single(),
   )
   if (!scene.location_id) return null
-  const row = await unwrap<MaterialRow>(
+  const row = await unwrap<LocationAccessRow & { id: string; title: string; location_maps: LocationMap[] }>(
     client
-      .from('location_materials')
-      .select('*, locations(title, location_maps(*))')
-      .eq('location_id', scene.location_id)
+      .from('locations')
+      .select('id, title, location_maps(*), location_materials(is_open_to_players), location_players(profile_id)')
+      .eq('id', scene.location_id)
       .single(),
   )
-  const map = row.locations.location_maps.find((item) => item.id === scene.selected_map_id && !item.is_open_to_players)
-  if (row.is_open_to_players && !map) return null
+  const map = row.location_maps.find((item) => item.id === scene.selected_map_id && !item.is_open_to_players)
   return {
-    location: { id: row.location_id, title: row.locations.title, isOpen: row.is_open_to_players },
+    playerIds: scene.player_ids,
+    location: { id: row.id, title: row.title, readers: readersOf(row) },
     closedMap: map ? { id: map.id, label: map.label } : null,
   }
-}
-
-async function updateLocationMaterials(client: Client, id: string, changes: TablesUpdate<'location_materials'>) {
-  await unwrap(client.from('location_materials').update(changes).eq('location_id', id).select('location_id').single())
 }
 
 // file is null to remove the picture. Resolves to false when only the cleanup of the old file failed.

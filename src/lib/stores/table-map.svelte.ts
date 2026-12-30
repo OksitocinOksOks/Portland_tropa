@@ -135,8 +135,8 @@ export function initTableMap(currentProfileId: ProfileId) {
       if (status === 'SUBSCRIBED') reload()
     },
   })
-  // Private: only the database writes to it, see point_at_map
-  const closePoints = openChannel(supabase, 'questroom-table-map', {
+  // Private and the participant's own: only the database writes to it, see point_at_map
+  const closePoints = openChannel(supabase, `questroom-table-map:${currentProfileId}`, {
     params: { config: { private: true } },
     listen: (channel) => channel.on('broadcast', { event: 'point' }, ({ payload }) => receivePoint(payload)),
   })

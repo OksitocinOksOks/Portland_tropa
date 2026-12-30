@@ -3,7 +3,6 @@
   import { auth } from '../../stores/auth.svelte.ts'
   import { gameTable } from '../../stores/game-table.svelte.ts'
   import type { ProfileId } from '../../repositories/profiles.ts'
-  import { profiles } from '../../stores/profiles.svelte.ts'
   import BlockTitle from '../../ui/BlockTitle.svelte'
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import PlayerPicker from '../../ui/PlayerPicker.svelte'
@@ -18,7 +17,9 @@
   const labelDraft = new RollLabelDraft()
   const label = $derived(labelDraft.label)
   let sending = $state(false)
-  const recipients = $derived(profiles.playerIds.filter((id) => !excluded.includes(id)))
+  // Only those who play: the others must not learn that a scene is going on
+  const playerIds = $derived(gameTable.players.map((player) => player.id))
+  const recipients = $derived(playerIds.filter((id) => !excluded.includes(id)))
 
   async function sendRequest(event: SubmitEvent) {
     event.preventDefault()
@@ -64,10 +65,10 @@
   <BlockTitle>Запрос броска</BlockTitle>
   <div class="roll-request-fields table-scroll" data-testid="roll-request-fields">
     <PlayerPicker
-      players={profiles.players}
+      players={gameTable.players}
       title="Кому"
       chosen={recipients}
-      onchange={(ids) => (excluded = profiles.playerIds.filter((id) => !ids.includes(id)))}
+      onchange={(ids) => (excluded = playerIds.filter((id) => !ids.includes(id)))}
       itemTestId="roll-request-recipient"
     />
     <FieldLabel as="p"><span>На что</span></FieldLabel>

@@ -5,14 +5,18 @@
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
   import StatusMessage from '../../ui/StatusMessage.svelte'
   import type { PhotoSource } from '../../repositories/game-table.ts'
+  import type { ProfileId } from '../../repositories/profiles.ts'
+  import { outsidersWarning } from './scene-players.ts'
 
   interface Props {
     count: number
     locationTitle: string
+    // Those who know the location but do not play in the scene
+    outsiders: ProfileId[]
     onchoose: (source: PhotoSource, showFirst: boolean) => void
     onclose: () => void
   }
-  let { count, locationTitle, onchoose, onclose }: Props = $props()
+  let { count, locationTitle, outsiders, onchoose, onclose }: Props = $props()
   let skipShowing = $state(false)
 </script>
 
@@ -35,10 +39,15 @@
     <StatusMessage>
       Останется в локации «{locationTitle}». Игроки сразу увидят фото во всех её сценах.
     </StatusMessage>
+    {#if outsiders.length}
+      <StatusMessage tone="info" icon="info" data-testid="photo-target-outsiders">
+        {outsidersWarning(outsiders)}
+      </StatusMessage>
+    {/if}
   </div>
   <CheckboxField bind:checked={skipShowing} data-testid="photo-target-skip-showing">Не открывать сразу</CheckboxField>
   <StatusMessage>
-    {count > 1 ? 'По умолчанию у всех откроется первое фото.' : 'По умолчанию фото откроется у всех.'}
+    {count > 1 ? 'По умолчанию у всех в сцене откроется первое фото.' : 'По умолчанию фото откроется у всех в сцене.'}
   </StatusMessage>
 </OverlayDialog>
 

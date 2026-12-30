@@ -1,6 +1,8 @@
 import type { Handout } from '../../repositories/handouts.ts'
 import type { ProfileId } from '../../repositories/profiles.ts'
+import type { MaterialLocation } from '../../repositories/locations.ts'
 import { profiles } from '../../stores/profiles.svelte.ts'
+import { activeIn, namesIn } from '../table/scene-players.ts'
 
 // Names in the common order. A removed player is not named: the access waits for the return.
 export const activeOnly = (ids: ProfileId[]) => profiles.playerIds.filter((id) => ids.includes(id))
@@ -10,6 +12,14 @@ export function describeReaders({ readers, owner }: Handout): string {
   const active = activeOnly(readers)
   if (active.length) return active.length === profiles.playerIds.length ? 'Видят все' : `Видят: ${namesOf(active)}`
   return owner ? 'Остальным не открыта' : 'Скрыта от игроков'
+}
+
+// A location: null in readers stands for everyone
+export const isLocationOpen = ({ readers }: MaterialLocation) => !readers || activeIn(readers).length > 0
+
+export function describeLocationReaders(location: MaterialLocation): string {
+  if (!location.readers) return 'Открыта всем игрокам'
+  return isLocationOpen(location) ? `Знают: ${namesIn(location.readers)}` : 'Скрыта от игроков'
 }
 
 export const describeOwner = (owner: ProfileId | null) =>

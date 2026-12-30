@@ -186,7 +186,7 @@
           label={isShown ? 'Убрать у всех' : 'Показать на столе'}
           lit={isShown}
           title={isShown ? 'На столе у всех' : table ? 'Показать на столе' : 'Сначала запусти сцену'}
-          text={table && !isShown ? 'Откроется всем игрокам и останется у них' : undefined}
+          text={table && !isShown ? 'Откроется всем, кто играет в сцене, и останется у них' : undefined}
           hint={isShown ? 'Нажми, чтобы убрать у всех' : undefined}
           busy={!table || panel.isSaving(id) || panel.isSaving(`${id} table`)}
           testId="materials-show"

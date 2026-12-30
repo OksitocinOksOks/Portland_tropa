@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Page } from '@playwright/test'
 import type { Database } from '../src/lib/supabase/database.types.ts'
 import { clientFor, test, expect } from './fixtures.ts'
+import { PLAYER_ID } from './test-profiles.ts'
 
 // «Материалы» (docs/materials.md, docs/world-and-rules.md): what the master opens or closes reaches the player's
 // open page by itself. Every test makes its own e2e-* rows and removes them.
@@ -100,6 +101,13 @@ function removeScenes(client: Client, prefix: string) {
 
 const card = (page: Page, title: string) => page.getByTestId('materials-card').filter({ hasText: title })
 
+async function chooseReaders(page: Page, id: string) {
+  await page.getByTestId('materials-access-toggle').click()
+  await page.locator(`[data-testid="materials-recipient"][data-profile-id="${id}"]`).click()
+  await page.getByTestId('materials-recipients-save').click()
+  await expect(page.getByTestId('materials-recipients')).toHaveCount(0)
+}
+
 test('локацию и карту игрок видит только после открытия и теряет сразу после закрытия', async ({
   asMaster,
   asPlayer,
@@ -141,8 +149,11 @@ test('локацию и карту игрок видит только после
   expect(notes.content).toBe('Секрет мастера, новый')
   await asMaster.getByTestId('materials-cancel').click()
 
-  await asMaster.getByTestId('materials-access-toggle').click()
+  // For one player, then for all of them, then for nobody
+  await chooseReaders(asMaster, PLAYER_ID)
   await expect(asMaster.getByTestId('materials-access')).toHaveAttribute('data-lit', 'true')
+  const readers = () => must(master.from('location_players').select('profile_id').eq('location_id', id))
+  expect(await readers()).toEqual([{ profile_id: PLAYER_ID }])
   await card(asPlayer, title).click()
   await expect(asPlayer.getByTestId('materials-view')).toContainText('Абзац 2')
   await expect(asPlayer.getByTestId('materials-view')).not.toContainText('Секрет мастера')
@@ -153,7 +164,11 @@ test('локацию и карту игрок видит только после
   await asPlayer.getByTestId('materials-map').click()
   await expect(asPlayer.getByTestId('materials-viewer-image')).toBeVisible()
 
-  await asMaster.getByTestId('materials-access-toggle').click()
+  await chooseReaders(asMaster, 'all')
+  await expect.poll(readers).toEqual([])
+  await expect(asPlayer.getByTestId('materials-viewer-image')).toBeVisible()
+
+  await chooseReaders(asMaster, 'all')
   await expect(asPlayer.getByTestId('materials-viewer')).toHaveCount(0)
   await expect(asPlayer.getByTestId('materials-view')).toHaveCount(0)
   await expect(card(asPlayer, title)).toHaveCount(0)
@@ -236,44 +251,6 @@ test('правила видны игроку поверх стола, поряд
   await asPlayer.keyboard.press('Escape')
   await expect(asPlayer.getByTestId('rules-dialog')).toHaveCount(0)
   await expect(asPlayer.getByTestId('rules-button')).toBeFocused()
-})
-
-test('после сцены стол предлагает мастеру открыть локацию, которую он скрыл во время неё', async ({
-  asMaster,
-  asPlayer,
-}) => {
-  await Promise.all([asMaster.goto('./#/table'), asPlayer.goto('./#/materials')])
-  const master = await clientFor(asMaster)
-  const prefix = `e2e-${Date.now()}-`
-  removeLocations(master, prefix)
-  removeScenes(master, prefix)
-  const location = await addLocation(master, `${prefix}location`, await drawImage(asMaster, 'darkslategray'))
-  const playScene = async (name: string) => {
-    const scene = await must(
-      master
-        .from('scenes')
-        .insert({ location_id: location.id, selected_map_id: location.mapId, title: prefix + name })
-        .select('id')
-        .single(),
-    )
-    await run(master.rpc('start_scene', { p_scene_id: scene.id }))
-    await expect(asMaster.getByTestId('table-map-image')).toBeVisible()
-    // The start has opened it
-    await run(master.from('location_materials').update({ is_open_to_players: false }).eq('location_id', location.id))
-    await asMaster.getByTestId('end-scene-button').click()
-    await asMaster.getByTestId('end-scene-button').click()
-    await expect(asMaster.getByTestId('waiting-view')).toBeVisible()
-  }
-
-  await playScene('scene 1')
-  await asMaster.getByTestId('table-open-location-dismiss').click()
-  await expect(asMaster.getByTestId('table-open-location')).toHaveCount(0)
-
-  await playScene('scene 2')
-  await asMaster.getByTestId('table-open-location-confirm').click()
-  await expect(asMaster.getByTestId('table-open-location')).toHaveCount(0)
-  await card(asPlayer, `${prefix}location`).click()
-  await expect(asPlayer.getByTestId('materials-map')).toHaveCount(0)
 })
 
 test('сцену копируют с фото, а после удаления локации — с другой локацией', async ({ asMaster }) => {

@@ -56,6 +56,7 @@ begin
   update public.scenes set status = 'completed' where status = 'active';
   insert into public.locations (title) values ('Archived check') returning id into v_location;
   insert into public.location_materials (location_id, is_open_to_players) values (v_location, true);
+  insert into public.location_players (location_id, profile_id) values (v_location, 'player_1');
   insert into public.location_maps (location_id, storage_path, label, is_open_to_players)
     values (v_location, 'archived-check/map.webp', 'Archived check', true) returning id into v_map;
   insert into public.location_photos (location_id, storage_path, is_open_to_players)
@@ -161,13 +162,13 @@ begin
   where pronamespace = 'public'::regnamespace and prosecdef and has_function_privilege('authenticated', oid, 'execute')
     and proname not in (
       'alias', 'archive_player', 'can_delete_questroom_asset', 'can_insert_questroom_asset', 'can_read_dossier',
-      'can_read_questroom_asset', 'can_see_handout', 'can_see_location_map', 'can_see_location_photo', 'can_see_scene_npc', 'complete_active_scene',
+      'can_read_questroom_asset', 'can_see_handout', 'can_see_location_map', 'can_see_location_photo', 'can_see_scene_npc', 'can_see_table_state', 'complete_active_scene',
       'copy_scene', 'create_player', 'current_profile_id', 'delete_handout', 'delete_phone_message', 'delete_scene',
       'end_player_sessions', 'is_character_secret_reader', 'is_handout_owner', 'is_location_open', 'is_master', 'list_character_dossiers', 'list_phone_contacts', 'list_phone_messages',
       'list_phone_threads', 'list_scene_npcs', 'list_unread_phone_messages', 'mark_handout_seen', 'mark_phone_thread_read',
-      'move_rule_section', 'move_scene_photo_to_location', 'place_map_token', 'player_auth_user', 'point_at_map', 'read_character_secrets', 'record_roll',
+      'move_rule_section', 'move_scene_photo_to_location', 'place_map_token', 'player_auth_user', 'plays_in', 'point_at_map', 'read_character_secrets', 'record_roll',
       'request_rolls', 'restore_player', 'restore_scene', 'reveal_hidden_roll', 'save_character_dossier', 'save_drawn_map', 'save_handout', 'save_location',
-      'save_phone_contact', 'save_scene_editor_npc', 'send_phone_message', 'set_handout_access', 'set_handout_owner', 'set_location_map_access', 'set_location_photo_access',
+      'save_phone_contact', 'save_scene_editor_npc', 'send_phone_message', 'set_handout_access', 'set_handout_owner', 'set_location_access', 'set_location_map_access', 'set_location_photo_access',
       'set_npc_ambush', 'set_npc_stat', 'set_phone_contact', 'show_handout_on_table', 'show_location_photo', 'show_own_handout', 'show_scene_photo',
       'start_scene', 'stop_handout_show', 'transfer_handout', 'update_player'
     );

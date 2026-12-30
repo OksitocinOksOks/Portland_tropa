@@ -102,7 +102,7 @@ test('смартфон игрока: открытая мастером лока�
   }
 })
 
-test('смартфон мастера: пишет игроку, читает записи и открывает их со второго нажатия, правки нет', async ({
+test('смартфон мастера: пишет игроку, читает записи и открывает их игрокам, правки нет', async ({
   asMaster,
   asPlayer,
 }) => {
@@ -150,15 +150,18 @@ test('смартфон мастера: пишет игроку, читает з�
     await expect(asMaster.getByTestId('materials-delete')).toHaveCount(0)
 
     const access = asMaster.getByTestId('materials-access')
-    // A double tap only asks
-    await access.dblclick()
-    await expect(access).toHaveAttribute('data-confirm', 'true')
-    await asMaster.waitForTimeout(700)
+    const choosePlayers = async () => {
+      await asMaster.getByTestId('materials-access-toggle').click()
+      await asMaster.locator('[data-testid="materials-recipient"][data-profile-id="all"]').click()
+    }
+    // The choice itself changes nothing until it is saved
+    await choosePlayers()
     expect(await isOpen()).toBe(false)
-    await access.click()
+    await asMaster.getByTestId('materials-recipients-save').click()
     await expect(access).toHaveAttribute('data-lit', 'true')
     await expect.poll(isOpen).toBe(true)
-    await access.click()
+    await choosePlayers()
+    await asMaster.getByTestId('materials-recipients-save').click()
     await expect(access).toHaveAttribute('data-lit', 'false')
     await expect.poll(isOpen).toBe(false)
     expect(await asMaster.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)

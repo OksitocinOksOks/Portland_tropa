@@ -28,6 +28,7 @@ import {
   saveNpcNotes,
   saveSceneLine,
   saveSceneNotes,
+  saveScenePlayers,
   selectSceneMap,
   setCharacterStat,
   setNpcRevealed,
@@ -62,8 +63,10 @@ import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
 import { auth } from './auth.svelte.ts'
 import { startKeeping } from './last-read.ts'
+import { profiles } from './profiles.svelte.ts'
 import { createReloader as createStoreReloader, type Reloader } from './reloader.ts'
 import { rollOutbox, type OutboxRoll } from './roll-outbox.svelte.ts'
+import { tableState } from './table-state.svelte.ts'
 
 const ERROR_VISIBLE_MS = 6000
 export const OFFLINE_ACTION = 'Нет связи с сервером. Это можно будет сделать, когда она вернётся.'
@@ -74,7 +77,7 @@ const OLD_STAT_CHANGE_MS = 10 * 60_000
 let channelCount = 0
 
 // A row of the roll log. Only the master ever gets hidden ones. A waiting one is still in this browser only.
-export type LogRoll = TableRoll & { hidden: boolean; waiting: boolean }
+export type LogRoll = Omit<TableRoll, 'player_ids'> & { hidden: boolean; waiting: boolean }
 
 // Where new photos go, fixed when the files are chosen: the scene may change while they are being uploaded
 export interface PhotoTarget {
@@ -168,6 +171,9 @@ let mapQueue: Promise<boolean> | undefined
 // Until the server has them: the last map chosen, and the last access asked for each map
 let pendingMap: { sceneId: string; mapId: string } | null = null
 const pendingMapAccess = new Map<string, { isOpen: boolean }>()
+// The last choice of who plays, until the server has it. One at a time too: the last click wins.
+let pendingPlayers: { sceneId: string; playerIds: string[] | null } | null = null
+let playersQueue: Promise<unknown> = Promise.resolve()
 // NPCs the master has just opened or hidden, until the server has the choice. One at a time as well: an «open»
 // that lands after a later «hide» would show the players a name they must not know.
 const pendingReveals = new Map<string, { revealed: boolean }>()
@@ -249,6 +255,12 @@ function withPendingMaps(data: ActiveSceneData): ActiveSceneData {
       is_open_to_players: pendingMapAccess.get(map.id)?.isOpen ?? map.is_open_to_players,
     })),
   }
+}
+
+// The same for the players of the scene
+function withPendingPlayers(data: ActiveSceneData): ActiveSceneData {
+  if (pendingPlayers?.sceneId !== data.scene.id) return data
+  return { ...data, scene: { ...data.scene, player_ids: pendingPlayers.playerIds } }
 }
 
 // A change skipped for a newer one is done only when the newer one is: waits until the queue has nothing more
@@ -476,7 +488,7 @@ function openGameTable(currentProfileId: ProfileId) {
       },
       ({ sceneId, data }) => {
         if (sceneId !== activeSceneId) return
-        sceneData = data && withPendingMaps(withPendingNpcs(data))
+        sceneData = data && withPendingPlayers(withPendingMaps(withPendingNpcs(data)))
         sceneLoaded = true
       },
       () => activeSceneId && `scene:${activeSceneId}`,
@@ -645,6 +657,11 @@ export const gameTable = {
   },
   get npcs() {
     return npcs
+  },
+  // Who plays in the scene on the table, in the common order; without a scene everyone
+  get players() {
+    const ids = sceneData?.scene.player_ids
+    return ids ? profiles.players.filter((player) => ids.includes(player.id)) : profiles.players
   },
   // Everyone's row of NPCs on the table: opened ones by name, then the unknown.
   // The unknown go by id, so that the master and the players see the same order and it gives no name away
@@ -898,6 +915,27 @@ export const gameTable = {
     )
   },
 
+  // An added player sees the scene at once, a removed one loses it at once. null: everyone
+  async setPlayers(playerIds: string[] | null) {
+    if (!sceneData) return
+    const sceneId = sceneData.scene.id
+    const change = { sceneId, playerIds }
+    pendingPlayers = change
+    sceneData = withPendingPlayers(sceneData)
+    playersQueue = playersQueue.then(async () => {
+      // A newer click is already waiting
+      if (pendingPlayers !== change) return
+      await writeAndSettle(
+        () => saveScenePlayers(supabase, sceneId, playerIds),
+        () => {
+          if (pendingPlayers === change) pendingPlayers = null
+        },
+        reloaders.scene,
+      )
+    })
+    await playersQueue
+  },
+
   // The master's own map switch and changes of this NPC made so far have reached the server; false if one has failed
   async whenTableSaved(npcId: string | null): Promise<boolean> {
     const key = `${sceneData?.scene.id}:${npcId}`
@@ -1051,7 +1089,18 @@ export const gameTable = {
 
   // Resolves to false if the roll does not count. Without a connection it counts and waits in the browser.
   async recordRoll(value: number, label: RollLabel | null, requestId: string | null) {
-    const roll = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), value, label, requestId }
+    const roll = {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      value,
+      label,
+      requestId,
+      // From table_state, which every section keeps up to date: the smartphone view reads no scene.
+      // A request keeps its own: the player may have been taken out of that scene by now
+      sceneId:
+        rollRequests.find((request) => request.id === requestId)?.scene_id ??
+        (tableState.loaded ? tableState.activeSceneId : undefined),
+    }
     return (await rollOutbox.add(roll)) !== 'refused'
   },
 

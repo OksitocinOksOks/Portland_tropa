@@ -74,6 +74,10 @@ const openScene = (page: Page, id: string) =>
 const openCard = (page: Page, title: string) =>
   page.getByTestId('materials-card').filter({ hasText: title }).first().click()
 
+const locationOption = (page: Page, id: string) =>
+  page.locator(`[data-testid="scene-editor-location-option"][data-location-id="${id}"]`)
+const chosenLocation = (page: Page) => page.locator('[data-testid="scene-editor-location-option"][aria-checked="true"]')
+
 async function saveNewLocation(page: Page, title: string) {
   await page.getByTestId('materials-title-input').fill(title)
   await page.getByTestId('materials-save').click()
@@ -103,7 +107,7 @@ test('новая сцена ждёт, пока мастер создаёт дл�
   await expect(page.getByTestId('scene-editor-line-input')).toHaveValue('Строка сцены')
   await expect(page.getByTestId('scene-editor-notes-input')).toHaveValue('Заметка')
   const location = await must(client.from('locations').select('id').eq('title', `${prefix}location`).single())
-  await expect(page.getByTestId('scene-editor-location-select')).toHaveValue(location.id)
+  await expect(chosenLocation(page)).toHaveAttribute('data-location-id', location.id)
   await expect(page.locator('[data-testid="scene-editor-map-option"][aria-checked="true"]')).not.toHaveAttribute(
     'data-map-id',
     '',
@@ -134,7 +138,7 @@ test('без новой локации сцена остаётся прежне�
 
   await expect(page.getByTestId('scene-editor-line-input')).toHaveValue('Набранная строка')
   await expect(page.getByTestId('scene-editor-title-input')).toHaveValue('')
-  await expect(page.getByTestId('scene-editor-location-select')).toHaveValue(locationId)
+  await expect(chosenLocation(page)).toHaveAttribute('data-location-id', locationId)
   await page.getByTestId('scene-editor-title-input').fill(`${prefix}scene 2`)
   await expect(page.getByTestId('scene-editor-save-button')).toHaveAttribute('data-save-state', 'saved')
   expect(await must(client.from('scenes').select('title, scene_line_text').eq('id', id).single())).toEqual({
@@ -172,9 +176,9 @@ test('в сцене на столе новую локацию мастер вы�
   await page.getByTestId('scene-editor-new-location').click()
   await saveNewLocation(page, `${prefix}new`)
   await page.getByTestId('materials-back-to-scene').click()
-  await expect(page.getByTestId('scene-editor-location-select')).toHaveValue(locationId)
-  const options = page.getByTestId('scene-editor-location-select').locator('option')
-  await expect(options.filter({ hasText: `${prefix}new` })).toHaveCount(1)
+  await expect(chosenLocation(page)).toHaveAttribute('data-location-id', locationId)
+  const added = await must(client.from('locations').select('id').eq('title', `${prefix}new`).single())
+  await expect(locationOption(page, added.id)).toHaveAttribute('aria-checked', 'false')
   expect(await locationOf(client, id)).toBe(locationId)
 })
 
@@ -255,7 +259,7 @@ test('сцену, на создание которой не пришёл отв�
   asMaster: page,
 }) => {
   const { client, prefix } = await start(page)
-  await addLocation(client, `${prefix}first`)
+  const firstId = await addLocation(client, `${prefix}first`)
   await page.reload()
   let creations = 0
   await page.route('**/rest/v1/scenes?*', async (route) => {
@@ -266,6 +270,7 @@ test('сцену, на создание которой не пришёл отв�
   })
   await page.getByTestId('scene-editor-create-button').click()
   await page.getByTestId('scene-editor-title-input').fill(`${prefix}scene`)
+  await locationOption(page, firstId).click()
   const save = page.getByTestId('scene-editor-save-button')
   await save.click()
   await expect(save).toHaveAttribute('data-save-state', 'error')

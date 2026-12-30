@@ -7,12 +7,13 @@ export type TableState = Pick<
   'active_scene_id' | 'active_map_id' | 'scene_line_text' | 'updated_at'
 >
 
-export async function getTableState(client: SupabaseClient<Database>): Promise<TableState> {
+// null: a scene is on the table, and this participant does not play in it. For them it is an empty table.
+export async function getTableState(client: SupabaseClient<Database>): Promise<TableState | null> {
   const { data, error, status } = await client
     .from('table_state')
     .select('active_scene_id, active_map_id, scene_line_text, updated_at')
     .eq('id', 1)
-    .single()
+    .maybeSingle()
 
   if (error) throw toAppError(error, status)
   return data

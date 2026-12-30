@@ -11,6 +11,7 @@ export const FIELD_GROUPS: FormField[][] = [
   ['sceneLineText'],
   ['masterNotes'],
   ['locationId', 'selectedMapId'],
+  ['playerIds'],
   ['stats'],
 ]
 
@@ -20,7 +21,9 @@ export function isGroupEqual(group: FormField[], a: FormSnapshot, b: FormSnapsho
       group.map((field) => {
         const value = snapshot[field]
         if (field === 'title' || field === 'alias') return String(value).trim()
-        return typeof value === 'string' ? value : [value.sleep, value.hunger, value.physical, value.mental]
+        if (value === null || typeof value === 'string') return value
+        if (Array.isArray(value)) return [...value].sort()
+        return [value.sleep, value.hunger, value.physical, value.mental]
       }),
     )
   return read(a) === read(b)

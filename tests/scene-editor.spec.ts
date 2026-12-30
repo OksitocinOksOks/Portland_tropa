@@ -133,6 +133,10 @@ function createMockState(): MockState {
   }
 }
 
+const locationOption = (page: Page, id: string) =>
+  page.locator(`[data-testid="scene-editor-location-option"][data-location-id="${id}"]`)
+const chooseLocation = (page: Page, id: string) => locationOption(page, id).click()
+
 async function setupSceneEditorMocks(page: Page, state: MockState) {
   const restPrefix = `${process.env.VITE_SUPABASE_URL!}/rest/v1/`
 
@@ -451,6 +455,7 @@ test('повторное сохранение после ошибки запис
   await asMaster.goto('./#/scene-editor')
   await asMaster.getByTestId('scene-editor-create-button').click()
   await asMaster.getByTestId('scene-editor-title-input').fill('Ночная площадь')
+  await chooseLocation(asMaster, 'loc-1')
   await asMaster.getByTestId('scene-editor-notes-input').fill('Секретная заметка')
   await asMaster.getByTestId('scene-editor-save-button').click()
 
@@ -487,6 +492,7 @@ test('ошибка сохранения не пропадает, когда на
   await asMaster.goto('./#/scene-editor')
   await asMaster.getByTestId('scene-editor-create-button').click()
   await asMaster.getByTestId('scene-editor-title-input').fill('Сцена 3')
+  await chooseLocation(asMaster, 'loc-1')
   await asMaster.getByTestId('scene-editor-notes-input').fill('Заметка')
   await asMaster.getByTestId('scene-editor-save-button').click()
   await expect(asMaster.getByTestId('scene-editor-feedback')).toBeVisible()
@@ -531,6 +537,7 @@ test('новую сцену создаёт только кнопка, дальш
 
   // Typed with a pause: the scene is made once, then renamed. The keyboard stays in the field
   const title = asMaster.getByTestId('scene-editor-title-input')
+  await chooseLocation(asMaster, 'loc-1')
   await title.pressSequentially('Новая')
   await asMaster.getByTestId('scene-editor-line-input').focus()
   await asMaster.waitForTimeout(800)
@@ -565,6 +572,7 @@ test('новую сцену после ошибки создания повто�
   await asMaster.goto('./#/scene-editor')
   await asMaster.getByTestId('scene-editor-create-button').click()
   await asMaster.getByTestId('scene-editor-title-input').fill('Сцена')
+  await chooseLocation(asMaster, 'loc-1')
   const save = asMaster.getByTestId('scene-editor-save-button')
   await save.click()
   await expect(save).toHaveAttribute('data-save-state', 'error')
@@ -866,13 +874,50 @@ test('восстановление сцены сбрасывает поиск и
   await expect(restoredItem).toHaveAttribute('data-status', 'active')
 })
 
+test('локации показаны частями, своя стоит первой и не прыгает от нажатия, у новой сцены локации ещё нет', async ({
+  asMaster,
+}) => {
+  const state = createMockState()
+  const [first] = state.locations
+  for (let n = 3; n <= 30; n++) state.locations.push({ ...first, id: `loc-${n}`, title: `Локация ${n}` })
+  state.scenes[0].location_id = 'loc-30'
+  await setupSceneEditorMocks(asMaster, state)
+
+  await asMaster.goto('./#/scene-editor')
+  await asMaster.locator('[data-testid="scene-editor-list-item"][data-entry-id="scene-1"]').click()
+  const options = asMaster.getByTestId('scene-editor-location-option')
+  await expect(options).toHaveCount(12)
+  await expect(options.first()).toHaveAttribute('data-location-id', 'loc-30')
+  await expect(options.first()).toHaveAttribute('aria-checked', 'true')
+
+  const more = asMaster.getByTestId('scene-editor-more-locations')
+  await more.click()
+  await expect(options).toHaveCount(24)
+  const { height } = (await asMaster.getByTestId('scene-editor-players').boundingBox())!
+  await more.click()
+  await expect(options).toHaveCount(30)
+  await expect(more).toHaveCount(0)
+  expect((await asMaster.getByTestId('scene-editor-players').boundingBox())!.height).toBe(height)
+
+  await chooseLocation(asMaster, 'loc-20')
+  await expect(locationOption(asMaster, 'loc-20')).toHaveAttribute('aria-checked', 'true')
+  await expect(options.first()).toHaveAttribute('data-location-id', 'loc-30')
+  await expect(options).toHaveCount(30)
+  await expect.poll(() => state.scenes[0].location_id).toBe('loc-20')
+
+  await asMaster.getByTestId('scene-editor-create-button').click()
+  await expect(options).toHaveCount(12)
+  await expect(options.first()).toHaveAttribute('data-location-id', 'loc-1')
+  await expect(asMaster.locator('[data-testid="scene-editor-location-option"][aria-checked="true"]')).toHaveCount(0)
+})
+
 test('при смене локации выбирается её первая карта, а сводка NPC не показывает состав сцены', async ({ asMaster }) => {
   const state = createMockState()
   await setupSceneEditorMocks(asMaster, state)
 
   await asMaster.goto('./#/scene-editor')
   await asMaster.getByTestId('scene-editor-create-button').click()
-  await asMaster.getByTestId('scene-editor-location-select').selectOption('loc-2')
+  await chooseLocation(asMaster, 'loc-2')
   const pier = asMaster.locator('[data-testid="scene-editor-map-option"][data-map-id="map-2"]')
   await expect(pier).toHaveAttribute('aria-checked', 'true')
   await asMaster.locator('[data-testid="scene-editor-map-option"][data-map-id=""]').click()
@@ -927,7 +972,7 @@ test('у сцены на столе другая локация показыва
   await asMaster.goto('./#/scene-editor')
   await asMaster.locator('[data-testid="scene-editor-list-item"][data-entry-id="scene-1"]').click()
   await expect(asMaster.getByTestId('scene-editor-map-visibility')).toHaveAttribute('aria-pressed', 'false')
-  await asMaster.getByTestId('scene-editor-location-select').selectOption('loc-2')
+  await chooseLocation(asMaster, 'loc-2')
   await expect(asMaster.getByTestId('scene-editor-map-visibility')).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => state.maps.find((map) => map.location_id === 'loc-2')?.is_open_to_players).toBe(true)
   expect(state.maps.find((map) => map.id === 'map-1')?.is_open_to_players).toBe(false)

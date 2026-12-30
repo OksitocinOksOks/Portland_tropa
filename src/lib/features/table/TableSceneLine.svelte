@@ -10,6 +10,7 @@
 
   const isMaster = $derived(auth.profileId === 'master')
   const sceneId = $derived(tableState.activeSceneId)
+  const isLimited = $derived(!!gameTable.activeScene?.scene.player_ids)
 
   let field = $state<HTMLTextAreaElement | null>(null)
 
@@ -48,7 +49,9 @@
       {isMaster ? 'Сцена не запущена. Текст сцены появится после запуска.' : 'Мастер готовит сцену…'}
     </p>
   {:else if isMaster}
-    <label class="scene-line-label" for="scene-line-field">Текст сцены для всех</label>
+    <label class="scene-line-label" for="scene-line-field">
+      {isLimited ? 'Текст сцены для тех, кто играет' : 'Текст сцены для всех'}
+    </label>
     <HorizontalScroller {field} content={line.value}>
       <textarea
         bind:this={field}
@@ -65,7 +68,7 @@
     </HorizontalScroller>
     <span class="scene-line-hint">
       <Icon name="pencil" />
-      Видят все
+      {isLimited ? 'Видят участники' : 'Видят все'}
     </span>
   {:else}
     <HorizontalScroller>

@@ -12,7 +12,13 @@ export interface OutboxRoll {
   value: number
   label: RollLabel | null
   requestId: string | null
+  // The scene on the table at that moment: it decides who sees the roll, however late it is sent.
+  // null: there was none. undefined: the table has not been read yet, so nobody here knows.
+  sceneId?: string | null
 }
+
+// The server does not find such a scene and shows the roll only to its author and the master
+const UNKNOWN_SCENE_ID = '00000000-0000-0000-0000-000000000000'
 
 // waiting: not sent because of the connection, it will be sent later
 export type RollResult = 'sent' | 'waiting' | 'refused'
@@ -40,14 +46,15 @@ const storageKey = (id: string) => `${STORAGE_PREFIX}${owner}.${id}`
 
 function isOutboxRoll(value: unknown): value is OutboxRoll {
   if (typeof value !== 'object' || value === null) return false
-  const { id, createdAt, value: number, label, requestId } = value as Record<string, unknown>
+  const { id, createdAt, value: number, label, requestId, sceneId } = value as Record<string, unknown>
   return (
     typeof id === 'string' &&
     typeof createdAt === 'string' &&
     !Number.isNaN(Date.parse(createdAt)) &&
     typeof number === 'number' &&
     (label === null || (typeof label === 'object' && typeof (label as RollLabel).text === 'string')) &&
-    (requestId === null || typeof requestId === 'string')
+    (requestId === null || typeof requestId === 'string') &&
+    (sceneId === undefined || sceneId === null || typeof sceneId === 'string')
   )
 }
 
@@ -96,7 +103,9 @@ async function sendAll() {
       if (auth.connectionError) return holdAll()
       const roll = rolls[0]
       try {
-        const saved = await recordRoll(supabase, roll.id, roll.value, roll.label, roll.requestId)
+        // Sent at once, it belongs to what is on the table now, and the server knows that. After a wait that scene may be over
+        const isSceneLost = roll.sceneId === undefined && waitingIds.has(roll.id)
+        const saved = await recordRoll(supabase, isSceneLost ? { ...roll, sceneId: UNKNOWN_SCENE_ID } : roll)
         if (sender !== owner) return
         remove(roll.id, 'sent')
         handlers.onSent(saved, roll)

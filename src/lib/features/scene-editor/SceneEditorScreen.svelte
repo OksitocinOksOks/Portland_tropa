@@ -67,7 +67,14 @@
   import { ImageProcessingError, prepareImage } from './image-processing.ts'
   import { resetSceneEditorTableStatus, sceneEditorTableStatus } from './table-status.svelte.ts'
   import { auth } from '../../stores/auth.svelte.ts'
-  import { initTableState, tableState } from '../../stores/table-state.svelte.ts'
+  import {
+    describeScenePlayers,
+    hasPlayers,
+    outsidersOf,
+    toPlayerList,
+    type PlayerList,
+  } from '../table/scene-players.ts'
+  import { tableState } from '../../stores/table-state.svelte.ts'
   import { countLabel, formatLongDate, formatRelativeTime, formatShortDate } from './format.ts'
   import type {
     EditorTab,
@@ -111,6 +118,7 @@
     masterNotes: 'заметки мастера',
     locationId: 'локация',
     selectedMapId: 'стартовая карта',
+    playerIds: 'кто играет',
     stats: 'показатели',
   }
 
@@ -129,6 +137,7 @@
   const notesSaved = new SavedNotice()
   let locationId = $state('')
   let selectedMapId = $state('')
+  let playerIds = $state.raw<PlayerList>(null)
   let stats = $state<NpcStats>({ ...DEFAULT_STATS })
   let savedSnapshot = $state<FormSnapshot | null>(null)
   // Differs from every map and from «no map»
@@ -208,10 +217,32 @@
   // An NPC needs a full name or an alias, everything else needs a title
   const hasTitle = $derived(!!title.trim() || (selectedTab === 'npcs' && !!alias.trim()))
   const canSave = $derived(
-    formOpen && !readOnly && hasTitle && (selectedTab !== 'scenes' || !!locationId) && npcStatsValid,
+    formOpen &&
+      !readOnly &&
+      hasTitle &&
+      (selectedTab !== 'scenes' || (!!locationId && hasPlayers(playerIds))) &&
+      npcStatsValid,
   )
+  // A photo shows the place better than its plan. Both lists come in their order
+  const locationCovers = $derived.by(() => {
+    const covers = new Map<string, { bucket: SceneEditorAssetBucket; path: string }>()
+    const addFirst = (bucket: SceneEditorAssetBucket, files: { location_id: string; storage_path: string }[]) =>
+      files.forEach((file) => {
+        if (!covers.has(file.location_id)) covers.set(file.location_id, { bucket, path: file.storage_path })
+      })
+    addFirst('location-photos', data?.locationPhotos ?? [])
+    addFirst('location-maps', data?.maps ?? [])
+    return covers
+  })
   const locationOptions = $derived(
-    (data?.locations ?? []).map((location) => ({ id: location.id, title: location.title })),
+    (data?.locations ?? []).map(({ id, title }) => {
+      const cover = locationCovers.get(id)
+      return {
+        id,
+        title,
+        coverUrl: cover ? (assetPreviewUrls[getAssetPreviewKey(cover.bucket, cover.path)] ?? null) : null,
+      }
+    }),
   )
   const locationTitles = $derived(new Map((data?.locations ?? []).map((location) => [location.id, location.title])))
 
@@ -225,7 +256,10 @@
   const filterLocations = $derived.by(() => {
     if (selectedTab !== 'history') return locationOptions
     const deleted = new Set((data?.scenes ?? []).filter((scene) => !scene.location_id).map(historyLocationTitle))
-    return [...locationOptions, ...[...deleted].map((name) => ({ id: `deleted:${name}`, title: `${name} · удалена` }))]
+    return [
+      ...locationOptions,
+      ...[...deleted].map((name) => ({ id: `deleted:${name}`, title: `${name} · удалена`, coverUrl: null })),
+    ]
   })
 
   const allEntries = $derived.by<NavigatorEntry[]>(() => {
@@ -262,6 +296,7 @@
         when: isHistory ? formatShortDate(scene.completed_at) : formatRelativeTime(scene.updated_at),
         live: scene.status === 'active',
         status: scene.status,
+        players: scene.player_ids ? describeScenePlayers(scene.player_ids) : undefined,
         showImage: false,
         locationKey: scene.location_id ?? `deleted:${location}`,
       }
@@ -281,6 +316,8 @@
     [...(data?.maps ?? [])].filter((map) => map.location_id === locationId).sort((a, b) => a.sort_order - b.sort_order),
   )
   const currentScenePhotos = $derived((data?.photos ?? []).filter((photo) => photo.scene_id === selectedId))
+  // Not known yet: nobody to warn about. null is everyone.
+  const locationReaders = $derived(data?.locationReaders.has(locationId) ? data.locationReaders.get(locationId)! : [])
   const currentLocationPhotos = $derived(
     (data?.locationPhotos ?? []).filter((photo) => photo.location_id === locationId),
   )
@@ -456,6 +493,7 @@
       return `${start} ${isNewDraft ? 'укажи' : 'укажешь'} ${name}.`
     }
     if (selectedTab === 'scenes' && !locationId) return `${start} ${isNewDraft ? 'выбери' : 'выберешь'} локацию.`
+    if (selectedTab === 'scenes') return `${start} ${isNewDraft ? 'выбери' : 'выберешь'} хотя бы одного игрока.`
     return 'Показатели должны быть целыми числами от 1 до 10.'
   })
   const deleteBlockedReason = $derived.by(() => {
@@ -497,6 +535,7 @@
     if (!savedSnapshot || readOnly) return []
     const current = captureSnapshot()
     const changes = (Object.keys(FIELD_NAMES) as (keyof FormSnapshot)[]).filter((key) => {
+      if (key === 'playerIds') return !isGroupEqual([key], current, savedSnapshot!)
       if (key === 'stats') return JSON.stringify(current.stats) !== JSON.stringify(savedSnapshot?.stats)
       const before = savedSnapshot?.[key] as string
       const after = current[key] as string
@@ -617,7 +656,6 @@
   }
 
   onMount(() => {
-    const stopTableState = initTableState()
     void reloadData()
     router.setBeforeLeaveGuard((proceed) => guardLeave(proceed))
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -633,7 +671,6 @@
       clearTimeout(deleteArmTimer)
       router.setBeforeLeaveGuard(null)
       window.removeEventListener('beforeunload', handleBeforeUnload)
-      stopTableState()
       Object.values(assetPreviewUrls).forEach((previewUrl) => URL.revokeObjectURL(previewUrl))
       resetSceneEditorTableStatus()
     }
@@ -692,6 +729,13 @@
     return request
   }
 
+  function loadLocationCovers(ids: string[]) {
+    ids.forEach((id) => {
+      const cover = locationCovers.get(id)
+      if (cover) void ensureAssetPreview(cover.bucket, cover.path)
+    })
+  }
+
   // ---------- form state ----------
   function clearAutosaveTimer() {
     clearTimeout(autosaveTimer)
@@ -712,6 +756,7 @@
       masterNotes,
       locationId,
       selectedMapId,
+      playerIds,
       stats: { ...stats },
     }
   }
@@ -730,6 +775,7 @@
       a.masterNotes === b.masterNotes &&
       a.locationId === b.locationId &&
       a.selectedMapId === b.selectedMapId &&
+      isGroupEqual(['playerIds'], a, b) &&
       a.stats.sleep === b.stats.sleep &&
       a.stats.hunger === b.stats.hunger &&
       a.stats.physical === b.stats.physical &&
@@ -1075,8 +1121,9 @@
     alias = ''
     sceneLineText = ''
     masterNotes = ''
-    locationId = selectedTab === 'scenes' ? (data?.locations[0]?.id ?? '') : ''
-    selectedMapId = selectedTab === 'scenes' ? getFirstMapId(data, locationId) : ''
+    locationId = ''
+    selectedMapId = ''
+    playerIds = null
     stats = { ...DEFAULT_STATS }
   }
 
@@ -1095,6 +1142,7 @@
         masterNotes: source.npcNotes.get(id) ?? '',
         locationId: '',
         selectedMapId: '',
+        playerIds: null,
         stats: { sleep: npc.sleep, hunger: npc.hunger, physical: npc.physical, mental: npc.mental },
       }
     }
@@ -1105,6 +1153,7 @@
       alias: '',
       locationId: scene.location_id ?? '',
       selectedMapId: scene.selected_map_id ?? '',
+      playerIds: scene.player_ids ?? null,
       sceneLineText: scene.scene_line_text,
       masterNotes: source.sceneNotes.get(id) ?? '',
       stats: { ...DEFAULT_STATS },
@@ -1118,6 +1167,7 @@
     masterNotes = fields.masterNotes
     locationId = fields.locationId
     selectedMapId = fields.selectedMapId
+    playerIds = fields.playerIds
     stats = { ...fields.stats }
   }
 
@@ -1323,6 +1373,8 @@
       masterNotes = unsaved.masterNotes ?? masterNotes
       locationId = unsaved.locationId ?? locationId
       selectedMapId = unsaved.selectedMapId ?? selectedMapId
+      // null is a choice as well
+      if (unsaved.playerIds !== undefined) playerIds = unsaved.playerIds
       // Either could be deleted in «Материалы» meanwhile
       if (!locationTitles.has(locationId)) locationId = ''
       if (!currentLocationMaps.some((map) => map.id === selectedMapId)) selectedMapId = ''
@@ -1393,16 +1445,18 @@
       const titleChanged = isChanged(['title'])
       const placeChanged = isChanged(['locationId', 'selectedMapId'])
       const lineChanged = isChanged(['sceneLineText'])
+      const playersChanged = isChanged(['playerIds'])
       const notesChanged =
         selectedId === null ? snapshot.masterNotes !== '' : snapshot.masterNotes !== prev?.masterNotes
 
-      if (titleChanged || placeChanged || lineChanged) {
+      if (titleChanged || placeChanged || lineChanged || playersChanged) {
         const wasNew = selectedId === null
         const values = {
           title: snapshot.title.trim(),
           location_id: snapshot.locationId,
           selected_map_id: snapshot.selectedMapId || null,
           scene_line_text: snapshot.sceneLineText,
+          player_ids: snapshot.playerIds,
         }
         // Only what is changed here: the rest could be changed on another device
         const saved = selectedId
@@ -1410,6 +1464,7 @@
               ...(titleChanged && { title: values.title }),
               ...(placeChanged && { location_id: values.location_id, selected_map_id: values.selected_map_id }),
               ...(lineChanged && { scene_line_text: values.scene_line_text }),
+              ...(playersChanged && { player_ids: values.player_ids }),
             })
           : await createSceneEditorScene(supabase, values)
         selectedId = saved.id
@@ -1420,6 +1475,7 @@
           ...(titleChanged && { title: saved.title }),
           ...(placeChanged && { locationId: saved.location_id ?? '', selectedMapId: saved.selected_map_id ?? '' }),
           ...(lineChanged && { sceneLineText: saved.scene_line_text }),
+          ...(playersChanged && { playerIds: saved.player_ids ?? null }),
           ...(wasNew && { masterNotes: '' }),
         }
         // On the table a new map is chosen to be seen. A scene in preparation leaves it closed.
@@ -1515,6 +1571,7 @@
           selectedTab === 'npcs' ? 'Укажи ФИО или кличку NPC перед сохранением.' : 'Укажи название перед сохранением.'
         titleError = true
       } else if (selectedTab === 'scenes' && !locationId) errorMessage = 'Сначала создай или выбери локацию.'
+      else if (selectedTab === 'scenes') errorMessage = 'Выбери хотя бы одного игрока.'
       else if (selectedTab === 'npcs' && !npcStatsValid) {
         errorMessage = 'Показатели NPC должны быть целыми числами от 1 до 10.'
       }
@@ -1587,6 +1644,11 @@
   function selectSceneMap(mapId: string) {
     if (selectedMapId === mapId) return
     selectedMapId = mapId
+    handleDiscreteChange()
+  }
+
+  function choosePlayers(chosen: string[]) {
+    playerIds = toPlayerList(chosen, playerIds)
     handleDiscreteChange()
   }
 
@@ -1858,9 +1920,13 @@
         </NoticeBox>
       {/if}
       <SceneEditorSceneForm
+        sceneId={selectedId}
         bind:title
         bind:locationId
         {selectedMapId}
+        {playerIds}
+        outsiders={outsidersOf(playerIds, locationReaders)}
+        onChoosePlayers={choosePlayers}
         bind:sceneLineText
         bind:masterNotes
         notesSaved={notesSaved.visible}
@@ -1870,7 +1936,6 @@
         photos={photoItems}
         locationPhotos={locationPhotoItems}
         npcs={npcOptions}
-        isPersisted={selectedId !== null}
         isActive={selectedScene?.status === 'active'}
         {titleError}
         imageBusy={imageUploadBusy}
@@ -1883,6 +1948,7 @@
         onSelectMap={selectSceneMap}
         onOpenLocation={() => void openLocationInMaterials({ id: locationId })}
         onCreateLocation={() => void openLocationInMaterials('new')}
+        onShowLocations={loadLocationCovers}
         onPhotoFiles={uploadImages}
         onUploadRejected={(message) => (imageUploadError = message)}
         onSavePhotoCaption={(photoId, caption) => updateSceneEditorPhotoMetadata(photoId, { caption })}
@@ -1914,6 +1980,7 @@
       <SceneEditorHistoryView
         {title}
         completedAt={formatLongDate(selectedScene.completed_at)}
+        players={describeScenePlayers(selectedScene.player_ids)}
         locationTitle={historyView?.locationTitle || (locationTitles.get(locationId) ?? 'без локации')}
         finalMap={historyMap}
         npcs={historyNpcs}

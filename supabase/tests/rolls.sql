@@ -54,9 +54,8 @@ begin
   perform pg_temp.act_as('player_2');
   assert pg_temp.refused(format('select public.record_roll(5, null, null, null, %L)', v_old)) = '23505', 'the id of another player';
   perform pg_temp.act_as('player_1');
-  -- The previous version of the site
-  insert into public.rolls (profile_id, value) values ('player_1', 7);
-  assert pg_temp.refused($q$insert into public.rolls (profile_id, value) values ('player_2', 7)$q$) = '42501', 'roll for another';
+  -- Only the function writes: it knows who may see the roll
+  assert pg_temp.refused($q$insert into public.rolls (profile_id, value) values ('player_1', 7)$q$) = '42501', 'direct roll';
   assert pg_temp.refused($q$insert into public.rolls (profile_id, value, stat_value) values ('player_1', 7, 10)$q$) = '42501', 'own stat value';
 
   -- A player asks nobody and sees nothing hidden
@@ -129,7 +128,7 @@ $$;
 reset role;
 do $$
 begin
-  assert not has_function_privilege('anon', 'public.record_roll(integer, text, text, uuid, uuid)', 'execute'), 'a guest rolls';
+  assert not has_function_privilege('anon', 'public.record_roll(integer, text, text, uuid, uuid, uuid)', 'execute'), 'a guest rolls';
   assert not exists (
     select from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'hidden_rolls'
   ), 'hidden rolls must stay out of Realtime';

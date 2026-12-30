@@ -3,6 +3,7 @@
   // the master and look dimmed there; the mark of a location photo is for the master as well.
   import FieldLabel from '../../ui/FieldLabel.svelte'
   import HorizontalScroller from '../../ui/HorizontalScroller.svelte'
+  import { gameTable } from '../../stores/game-table.svelte.ts'
   import Icon from '../../ui/Icon.svelte'
   import type { TablePhoto } from '../../repositories/game-table.ts'
   import type { TableAssetUrls } from './table-assets.svelte.ts'
@@ -74,7 +75,7 @@
           {:else if isMaster && photo.id === shownPhotoId}
             <span class="photo-strip-hidden" data-testid="photo-thumb-shown">
               <Icon name="screen" />
-              У всех
+              {gameTable.activeScene?.scene.player_ids ? 'У участников' : 'У всех'}
             </span>
           {/if}
           {#if isMarked}

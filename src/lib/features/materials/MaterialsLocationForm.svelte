@@ -32,6 +32,7 @@
   import { describeError, OLD_FILE_WARNING } from './describe-error.ts'
   import type { LeaveGuard } from './leave-guard.svelte.ts'
   import { LocationPhotosDraft } from './location-photos-draft.svelte.ts'
+  import { isLocationOpen } from './recipients.ts'
   import MaterialsPhotosField from './MaterialsPhotosField.svelte'
   import MaterialsSaveActions from './MaterialsSaveActions.svelte'
   import MaterialsShot from './MaterialsShot.svelte'
@@ -60,7 +61,8 @@
     })),
     isNew: untrack(() => !initial),
     // The title also stands on the table during a scene
-    isSeenByPlayers: (field) => field !== 'notes' && (!!location?.isOpen || (field === 'title' && !!activeScene)),
+    isSeenByPlayers: (field) =>
+      field !== 'notes' && ((!!location && isLocationOpen(location)) || (field === 'title' && !!activeScene)),
     normalize: (fields) => ({ ...fields, title: fields.title.trim() }),
     findMissing: ({ title }) => (title ? '' : 'Чтобы сохранить, добавь название.'),
     write: async (fields) => {

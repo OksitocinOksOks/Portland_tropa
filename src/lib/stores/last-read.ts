@@ -15,6 +15,11 @@ export function startKeeping(): (key: string, value: unknown) => void {
   return (key, value) => void current.set(key, value)
 }
 
+// The participant does not play in this scene any more: nothing kept under its name may come back without a connection
+export function forgetScene(sceneId: string) {
+  for (const key of values.keys()) if (key.includes(sceneId)) values.delete(key)
+}
+
 export function forgetLastRead() {
   values = new Map()
 }

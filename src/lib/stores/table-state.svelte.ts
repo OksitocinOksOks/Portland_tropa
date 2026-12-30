@@ -1,21 +1,35 @@
+import type { ProfileId } from '../repositories/profiles.ts'
 import { getTableState, type TableState } from '../repositories/table-state.ts'
 import { supabase } from '../supabase/client.ts'
 import { openChannel } from '../supabase/realtime.ts'
+import { forgetScene } from './last-read.ts'
 
 let state = $state<TableState | null>(null)
+let reader: ProfileId | null = null
 let readVersion = 0
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
 // ponytail: fixed delay, no backoff; one row read every 5 s while the server is down is cheap
 const RETRY_DELAY_MS = 5000
 
+const EMPTY_TABLE: TableState = {
+  active_scene_id: null,
+  active_map_id: null,
+  scene_line_text: '',
+  updated_at: new Date(0).toISOString(),
+}
+
 async function reloadTableState() {
   clearTimeout(retryTimer)
   const currentRead = ++readVersion
   try {
-    const nextState = await getTableState(supabase)
+    const row = await getTableState(supabase)
     if (currentRead !== readVersion) return
+    if (!row && state?.active_scene_id) forgetScene(state.active_scene_id)
+    const nextState = row ?? { ...EMPTY_TABLE, updated_at: state?.updated_at ?? EMPTY_TABLE.updated_at }
     if (state && Date.parse(nextState.updated_at) < Date.parse(state.updated_at)) return
+    // materials_refresh comes with every change of materials: the same table must not look like a new one
+    if (state?.updated_at === nextState.updated_at && state.active_scene_id === nextState.active_scene_id) return
     state = nextState
   } catch (error) {
     if (currentRead !== readVersion) return
@@ -25,14 +39,18 @@ async function reloadTableState() {
   }
 }
 
-export function initTableState() {
+// Runs in every section, not only on the table: a player taken out of the scene forgets it wherever they are, and a
+// roll from a smartphone knows its scene
+export function initTableState(profileId: ProfileId) {
+  if (reader !== profileId) state = null
+  reader = profileId
   const closeChannel = openChannel(supabase, 'questroom-table-state', {
-    listen: (channel) =>
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'table_state' },
-        () => void reloadTableState(),
-      ),
+    listen: (channel) => {
+      // The row itself says nothing to a player who has just been taken out of the scene: they may not read it any more
+      for (const table of ['table_state', 'materials_refresh'] as const) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => void reloadTableState())
+      }
+    },
     onStatus: (status) => {
       if (status === 'SUBSCRIBED') void reloadTableState()
     },
@@ -48,6 +66,7 @@ export function initTableState() {
 }
 
 export const tableState = {
+  refresh: () => void reloadTableState(),
   get loaded() {
     return state !== null
   },
