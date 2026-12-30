@@ -61,7 +61,7 @@
           </div>
         </div>
       {:else}
-        <StatusMessage>Карты не было: центр стола был пуст.</StatusMessage>
+        <StatusMessage>Карты в конце сцены не было.</StatusMessage>
       {/if}
     </section>
     <section class="scene-editor-block" aria-labelledby="scene-editor-history-npc-title">
