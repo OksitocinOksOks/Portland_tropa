@@ -27,7 +27,7 @@
   const hiddenPhotos = $derived(photos.filter((photo) => photo.hidden).length)
 </script>
 
-<div class="scene-editor-head is-single">
+<div class="scene-editor-head">
   <div class="scene-editor-field">
     <FieldLabel as="p">
       <span>Завершённая сцена · <b>{completedAt || '—'}</b></span><span>только чтение</span>

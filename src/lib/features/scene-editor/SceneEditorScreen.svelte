@@ -223,8 +223,26 @@
       (selectedTab !== 'scenes' || (!!locationId && hasPlayers(playerIds))) &&
       npcStatsValid,
   )
+  // A photo shows the place better than its plan. Both lists come in their order
+  const locationCovers = $derived.by(() => {
+    const covers = new Map<string, { bucket: SceneEditorAssetBucket; path: string }>()
+    const addFirst = (bucket: SceneEditorAssetBucket, files: { location_id: string; storage_path: string }[]) =>
+      files.forEach((file) => {
+        if (!covers.has(file.location_id)) covers.set(file.location_id, { bucket, path: file.storage_path })
+      })
+    addFirst('location-photos', data?.locationPhotos ?? [])
+    addFirst('location-maps', data?.maps ?? [])
+    return covers
+  })
   const locationOptions = $derived(
-    (data?.locations ?? []).map((location) => ({ id: location.id, title: location.title })),
+    (data?.locations ?? []).map(({ id, title }) => {
+      const cover = locationCovers.get(id)
+      return {
+        id,
+        title,
+        coverUrl: cover ? (assetPreviewUrls[getAssetPreviewKey(cover.bucket, cover.path)] ?? null) : null,
+      }
+    }),
   )
   const locationTitles = $derived(new Map((data?.locations ?? []).map((location) => [location.id, location.title])))
 
@@ -238,7 +256,10 @@
   const filterLocations = $derived.by(() => {
     if (selectedTab !== 'history') return locationOptions
     const deleted = new Set((data?.scenes ?? []).filter((scene) => !scene.location_id).map(historyLocationTitle))
-    return [...locationOptions, ...[...deleted].map((name) => ({ id: `deleted:${name}`, title: `${name} · удалена` }))]
+    return [
+      ...locationOptions,
+      ...[...deleted].map((name) => ({ id: `deleted:${name}`, title: `${name} · удалена`, coverUrl: null })),
+    ]
   })
 
   const allEntries = $derived.by<NavigatorEntry[]>(() => {
@@ -708,6 +729,13 @@
     return request
   }
 
+  function loadLocationCovers(ids: string[]) {
+    ids.forEach((id) => {
+      const cover = locationCovers.get(id)
+      if (cover) void ensureAssetPreview(cover.bucket, cover.path)
+    })
+  }
+
   // ---------- form state ----------
   function clearAutosaveTimer() {
     clearTimeout(autosaveTimer)
@@ -1093,8 +1121,8 @@
     alias = ''
     sceneLineText = ''
     masterNotes = ''
-    locationId = selectedTab === 'scenes' ? (data?.locations[0]?.id ?? '') : ''
-    selectedMapId = selectedTab === 'scenes' ? getFirstMapId(data, locationId) : ''
+    locationId = ''
+    selectedMapId = ''
     playerIds = null
     stats = { ...DEFAULT_STATS }
   }
@@ -1892,6 +1920,7 @@
         </NoticeBox>
       {/if}
       <SceneEditorSceneForm
+        sceneId={selectedId}
         bind:title
         bind:locationId
         {selectedMapId}
@@ -1907,7 +1936,6 @@
         photos={photoItems}
         locationPhotos={locationPhotoItems}
         npcs={npcOptions}
-        isPersisted={selectedId !== null}
         isActive={selectedScene?.status === 'active'}
         {titleError}
         imageBusy={imageUploadBusy}
@@ -1920,6 +1948,7 @@
         onSelectMap={selectSceneMap}
         onOpenLocation={() => void openLocationInMaterials({ id: locationId })}
         onCreateLocation={() => void openLocationInMaterials('new')}
+        onShowLocations={loadLocationCovers}
         onPhotoFiles={uploadImages}
         onUploadRejected={(message) => (imageUploadError = message)}
         onSavePhotoCaption={(photoId, caption) => updateSceneEditorPhotoMetadata(photoId, { caption })}

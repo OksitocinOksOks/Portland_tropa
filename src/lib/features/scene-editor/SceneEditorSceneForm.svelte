@@ -7,7 +7,6 @@
   import PillList from '../../ui/PillList.svelte'
   import PlayerPicker from '../../ui/PlayerPicker.svelte'
   import SecondaryButton from '../../ui/SecondaryButton.svelte'
-  import SelectField from '../../ui/SelectField.svelte'
   import SavedMark from '../../ui/SavedMark.svelte'
   import TextArea from '../../ui/TextArea.svelte'
   import TextInput from '../../ui/TextInput.svelte'
@@ -16,10 +15,13 @@
   import Icon from '../../ui/Icon.svelte'
   import { profiles } from '../../stores/profiles.svelte.ts'
   import { activeIn, hasPlayers, outsidersWarning, type PlayerList } from '../table/scene-players.ts'
+  import SceneEditorLocationPicker from './SceneEditorLocationPicker.svelte'
   import { CaptionDrafts } from './caption-drafts.svelte.ts'
   import type { LocationOption, MapItem, NpcOption, PhotoItem } from './types.ts'
 
   interface Props {
+    // null while the scene is not saved
+    sceneId: string | null
     title: string
     locationId: string
     selectedMapId: string
@@ -37,7 +39,6 @@
     // They stand after the photos of the scene on the table
     locationPhotos: Omit<PhotoItem, 'canDelete' | 'deleteReason'>[]
     npcs: NpcOption[]
-    isPersisted: boolean
     isActive: boolean
     titleError: boolean
     imageBusy: boolean
@@ -51,6 +52,7 @@
     onSelectMap: (mapId: string) => void
     onOpenLocation: () => void
     onCreateLocation: () => void
+    onShowLocations: (ids: string[]) => void
     onPhotoFiles: (files: File[]) => void
     onUploadRejected: (message: string) => void
     onSavePhotoCaption: (photoId: string, caption: string) => Promise<void>
@@ -62,6 +64,7 @@
     onToggleNpc: (npcId: string, selected: boolean, ambush: boolean) => void
   }
   let {
+    sceneId,
     title = $bindable(''),
     locationId = $bindable(''),
     selectedMapId,
@@ -77,7 +80,6 @@
     photos,
     locationPhotos,
     npcs,
-    isPersisted,
     isActive,
     titleError,
     imageBusy,
@@ -90,6 +92,7 @@
     onSelectMap,
     onOpenLocation,
     onCreateLocation,
+    onShowLocations,
     onPhotoFiles,
     onUploadRejected,
     onSavePhotoCaption,
@@ -101,6 +104,7 @@
     onToggleNpc,
   }: Props = $props()
 
+  const isPersisted = $derived(sceneId !== null)
   const captionDrafts = new CaptionDrafts()
 
   let npcMenuOpen = $state(false)
@@ -129,61 +133,54 @@
   })
 </script>
 
-<div class="scene-editor-head">
-  <label class="scene-editor-field">
-    <FieldLabel><span>Название сцены</span><span>{isPersisted ? '' : 'новая'}</span></FieldLabel>
-    <TextInput
-      variant="title"
-      error={titleError}
-      data-testid="scene-editor-title-input"
-      bind:value={title}
-      placeholder="Например, «Встреча у ворот»"
-      oninput={() => onSceneTextInput('title')}
-      onblur={onFieldBlur}
-    />
-  </label>
-  <div class="scene-editor-field">
-    <FieldLabel as="label" for="scene-editor-location"><span>Локация</span><span>обязательно</span></FieldLabel>
-    <div class="scene-editor-scene-form-location">
-      <SelectField
-        id="scene-editor-location"
-        data-testid="scene-editor-location-select"
-        bind:value={locationId}
-        onchange={onLocationChange}
-      >
-        <option value="" disabled>{locations.length ? 'Выбери локацию' : 'Локаций пока нет'}</option>
-        {#each locations as location (location.id)}
-          <option value={location.id}>{location.title}</option>
-        {/each}
-      </SelectField>
-      <SecondaryButton data-testid="scene-editor-new-location" data-no-blur-save="true" onclick={onCreateLocation}>
-        <Icon name="plus" />Новая локация
-      </SecondaryButton>
-    </div>
-  </div>
-</div>
-
-<section class="scene-editor-block" data-testid="scene-editor-players">
-  <PlayerPicker
-    players={profiles.players}
-    title="Кто играет"
-    chosen={activeIn(playerIds)}
-    onchange={onChoosePlayers}
-    itemTestId="scene-editor-player"
+<label class="scene-editor-field scene-editor-scene-form-title">
+  <FieldLabel><span>Название сцены</span><span>{isPersisted ? '' : 'новая'}</span></FieldLabel>
+  <TextInput
+    variant="title"
+    error={titleError}
+    data-testid="scene-editor-title-input"
+    bind:value={title}
+    placeholder="Например, «Встреча у ворот»"
+    oninput={() => onSceneTextInput('title')}
+    onblur={onFieldBlur}
   />
-  {#if !hasPlayers(playerIds)}
-    <StatusMessage tone="error" icon="alert" data-testid="scene-editor-players-empty">
-      Выбери хотя бы одного игрока, иначе сцена не сохранится.
-    </StatusMessage>
-  {:else if playerIds}
-    <StatusMessage>Остальные не узнают, что сцена идёт: у них будет экран ожидания.</StatusMessage>
-  {/if}
-  {#if outsiders.length}
-    <StatusMessage tone="info" icon="info" data-testid="scene-editor-outsiders">
-      {outsidersWarning(outsiders)}
-    </StatusMessage>
-  {/if}
-</section>
+</label>
+
+<div class="scene-editor-scene-form-top">
+  <SceneEditorLocationPicker
+    {sceneId}
+    {locations}
+    {locationId}
+    onchoose={(id) => {
+      locationId = id
+      onLocationChange()
+    }}
+    oncreate={onCreateLocation}
+    onshow={onShowLocations}
+  />
+  <section class="scene-editor-block" data-testid="scene-editor-players">
+    <PlayerPicker
+      players={profiles.players}
+      title="Кто играет"
+      asBlock
+      chosen={activeIn(playerIds)}
+      onchange={onChoosePlayers}
+      itemTestId="scene-editor-player"
+    />
+    {#if !hasPlayers(playerIds)}
+      <StatusMessage tone="error" icon="alert" data-testid="scene-editor-players-empty">
+        Выбери хотя бы одного игрока, иначе сцена не сохранится.
+      </StatusMessage>
+    {:else if playerIds}
+      <StatusMessage>Остальные увидят экран ожидания.</StatusMessage>
+    {/if}
+    {#if outsiders.length}
+      <StatusMessage tone="info" icon="info" data-testid="scene-editor-outsiders">
+        {outsidersWarning(outsiders)}
+      </StatusMessage>
+    {/if}
+  </section>
+</div>
 
 {#if isActive}
   <NoticeBox tone="info" icon="sync" data-testid="scene-editor-live-notice">
@@ -551,11 +548,15 @@
 </div>
 
 <style>
-  .scene-editor-scene-form-location {
+  .scene-editor-scene-form-title {
+    flex: none;
+  }
+
+  .scene-editor-scene-form-top {
+    flex: none;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) clamp(208px, 16vw, 232px);
+    gap: 16px;
   }
 
   .scene-editor-scene-form-add-map {

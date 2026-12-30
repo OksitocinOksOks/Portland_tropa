@@ -87,10 +87,6 @@
 /* ---------- workspace blocks ---------- */
 .scene-editor-head {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: end;
-  gap: 16px;
 }
 
 .scene-editor-columns {

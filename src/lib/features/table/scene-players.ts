@@ -32,5 +32,7 @@ export function describeScenePlayers(list: PlayerList): string {
 export const outsidersOf = (scenePlayers: PlayerList, readers: PlayerList): ProfileId[] =>
   scenePlayers ? activeIn(readers).filter((id) => !scenePlayers.includes(id)) : []
 
-export const outsidersWarning = (outsiders: ProfileId[]) =>
-  `Эту локацию знают и те, кто не играет: ${namesIn(outsiders)}. Карты и фото локации, которые ты откроешь, они увидят в «Материалах».`
+export function outsidersWarning(outsiders: ProfileId[]) {
+  const [know, see] = outsiders.length > 1 ? ['знают', 'увидят'] : ['знает', 'увидит']
+  return `${namesIn(outsiders)} тоже ${know} эту локацию и ${see} её открытые карты и фото. Что показывать рано, загружай как фото сцены.`
+}
